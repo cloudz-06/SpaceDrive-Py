@@ -65,7 +65,7 @@ SpaceDrive-Py/
 │   ├── nuscenes_gallery.py          # Official nuScenes-devkit CAM_FRONT gallery & caching
 │   ├── object_detection.py          # Pretrained YOLO11n detection + class/confidence filtering
 │   ├── depth_estimation.py          # Depth Anything V2 Small (explicitly relative depth)
-│   ├── road_segmentation.py         # SegFormer-B0 Cityscapes + in-road CV lane-marking filter
+│   ├── road_segmentation.py         # SegFormer-B0 Cityscapes + multi-cue Left/Right lane detector
 │   ├── object_tracking.py           # Ultralytics ByteTrack sequential video tracker
 │   └── video_processing.py          # Streaming OpenCV frame loop + annotated MP4/JSON writer
 │

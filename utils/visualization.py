@@ -135,15 +135,70 @@ def create_side_by_side(left_bgr: np.ndarray, right_bgr: np.ndarray) -> np.ndarr
     return np.hstack([left_bgr, divider, right_resized])
 
 
+def overlay_lanes(
+    image_bgr: np.ndarray,
+    left_mask: Optional[np.ndarray] = None,
+    right_mask: Optional[np.ndarray] = None,
+    lane_mask: Optional[np.ndarray] = None,
+    left_curve_points: Optional[np.ndarray] = None,
+    right_curve_points: Optional[np.ndarray] = None,
+) -> np.ndarray:
+    """
+    Draws detected left (Cyan) and right (Yellow) lane markings — plus optional
+    fitted lane curves when sufficient points support a fit — onto a copy of `image_bgr`.
+    Does not draw imaginary markings when masks/curves are empty.
+    """
+    canvas = image_bgr.copy()
+    h, w = canvas.shape[:2]
+
+    # BGR colors: Left = Cyan (255, 255, 0), Right = Yellow (0, 255, 255)
+    left_bgr = (255, 255, 0)
+    right_bgr = (0, 255, 255)
+    curve_thick = max(3, int(round(min(h, w) / 240)))
+
+    if left_curve_points is not None and len(left_curve_points) >= 2:
+        pts = np.asarray(left_curve_points, dtype=np.int32).reshape(-1, 1, 2)
+        cv2.polylines(canvas, [pts], False, left_bgr, curve_thick, cv2.LINE_AA)
+
+    if right_curve_points is not None and len(right_curve_points) >= 2:
+        pts = np.asarray(right_curve_points, dtype=np.int32).reshape(-1, 1, 2)
+        cv2.polylines(canvas, [pts], False, right_bgr, curve_thick, cv2.LINE_AA)
+
+    if left_mask is not None:
+        lm = left_mask
+        if lm.shape[:2] != (h, w):
+            lm = cv2.resize(lm.astype(np.uint8), (w, h), interpolation=cv2.INTER_NEAREST)
+        canvas[lm > 0] = left_bgr
+
+    if right_mask is not None:
+        rm = right_mask
+        if rm.shape[:2] != (h, w):
+            rm = cv2.resize(rm.astype(np.uint8), (w, h), interpolation=cv2.INTER_NEAREST)
+        canvas[rm > 0] = right_bgr
+
+    # Fallback for generic single lane_mask callers without left/right separation
+    if lane_mask is not None and left_mask is None and right_mask is None:
+        gm = lane_mask
+        if gm.shape[:2] != (h, w):
+            gm = cv2.resize(gm.astype(np.uint8), (w, h), interpolation=cv2.INTER_NEAREST)
+        canvas[gm > 0] = right_bgr
+
+    return canvas
+
+
 def overlay_road_and_lanes(
     image_bgr: np.ndarray,
     road_mask: Optional[np.ndarray],
     lane_mask: Optional[np.ndarray],
-    road_alpha: float = 0.32,
+    road_alpha: float = 0.28,
+    left_mask: Optional[np.ndarray] = None,
+    right_mask: Optional[np.ndarray] = None,
+    left_curve_points: Optional[np.ndarray] = None,
+    right_curve_points: Optional[np.ndarray] = None,
 ) -> np.ndarray:
     """
-    Draws translucent green drivable road mask and bright yellow/cyan lane
-    marking overlay on a copy of `image_bgr`.
+    Draws translucent green drivable road mask and distinct Left (Cyan) / Right (Yellow)
+    lane marking overlays onto a copy of `image_bgr`.
     """
     canvas = image_bgr.copy()
     h, w = canvas.shape[:2]
@@ -157,17 +212,16 @@ def overlay_road_and_lanes(
             overlay[road_bool] = (90, 200, 70)  # Teal-green drivable area
             canvas = cv2.addWeighted(overlay, road_alpha, canvas, 1.0 - road_alpha, 0.0)
 
-            # Draw road boundary contours cleanly
             contours, _ = cv2.findContours(
                 road_bool.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
             )
             cv2.drawContours(canvas, contours, -1, (40, 255, 160), 2)
 
-    if lane_mask is not None:
-        if lane_mask.shape[:2] != (h, w):
-            lane_mask = cv2.resize(lane_mask.astype(np.uint8), (w, h), interpolation=cv2.INTER_NEAREST)
-        lane_bool = lane_mask > 0
-        if np.any(lane_bool):
-            canvas[lane_bool] = (0, 240, 255)  # High-contrast yellow-cyan lane lines
-
-    return canvas
+    return overlay_lanes(
+        canvas,
+        left_mask=left_mask,
+        right_mask=right_mask,
+        lane_mask=lane_mask,
+        left_curve_points=left_curve_points,
+        right_curve_points=right_curve_points,
+    )

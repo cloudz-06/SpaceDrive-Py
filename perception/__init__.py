@@ -30,7 +30,13 @@ from .nuscenes_gallery import (
 )
 from .object_detection import DetectionResult, ObjectDetector
 from .object_tracking import ByteTrackObjectTracker, TrackingFrameResult
-from .road_segmentation import RoadLaneAnalyzer, RoadSegmentationResult
+from .road_segmentation import (
+    LaneDetectionResult,
+    RoadLaneAnalyzer,
+    RoadSegmentationResult,
+    detect_lane_markings_detailed,
+    detect_lane_markings_in_road,
+)
 from .video_processing import (
     VideoInputError,
     VideoMetadata,
@@ -58,8 +64,11 @@ __all__ = [
     "ObjectDetector",
     "DepthEstimationResult",
     "MonocularDepthEstimator",
+    "LaneDetectionResult",
     "RoadSegmentationResult",
     "RoadLaneAnalyzer",
+    "detect_lane_markings_detailed",
+    "detect_lane_markings_in_road",
     "TrackingFrameResult",
     "ByteTrackObjectTracker",
     "VideoInputError",

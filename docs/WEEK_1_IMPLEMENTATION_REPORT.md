@@ -95,3 +95,24 @@ Week 1 perception pipelines now output canonical structured JSON (`build_frame_r
 - Explicit `depth.type` / `depth.is_metric` metadata and `road_analysis` masks/coverage
 
 This schema is cleanly decoupled and ready for Week 2 pinhole/intrinsics camera-to-3D projection, 20000-base 3D positional encoding, and Bird's-Eye-View fusion without altering the original trajectory planner.
+
+---
+
+## Lane Marking Detection Fix & Model Architecture Evaluation
+
+### Root Cause of Initial nuScenes `scene-0061` Failure (`0` Segments)
+Pixel-level audit on nuScenes `scene-0061` (`1600x900`) showed why the initial `cv-in-road-markings` detector returned `0` lane segments despite visible white dashed markings:
+1. Overly strict `HLS L >= 200` white cutoff (median road lightness `L = 129`, 95th percentile `183`) + strict `AND` with `tophat > 36` eliminated almost all painted dashes (only 718 scattered pixels survived).
+2. `HoughLinesP(minLineLength = int(0.08 * min(h, w)) = 72 px)` discarded shorter 18–55 px perspective dashes.
+3. Erosive `erode` on SegFormer's coarse `640x360` upsampled road mask risked clipping edge markings near curbs/shoulders.
+
+### Implemented Upgrade (`cv-multi-cue-perspective`)
+- **Soft Road Constraint + Perspective Fallback:** Dilates healthy SegFormer road masks slightly (~2.4% of min dim) so edge markings remain inside the ROI, and falls back to a perspective trapezoid ROI (`allow_roi_fallback=True`) if road segmentation is sparse or unavailable.
+- **Multi-Cue Contrast Normalization:** Combines CIE LAB + HLS white/yellow detection, CLAHE normalization, multi-scale **symmetric horizontal luminance/chroma ridge filtering** (rejecting concrete-to-asphalt seams and uniform concrete slabs), Gaussian blur, adaptive thresholding, and Canny edges.
+- **Dashed & Curved Lane Extraction:** Pairs `HoughLinesP` with compact `minAreaRect` dash component extraction, crosswalk row suppression, left (**Cyan**) vs. right (**Yellow**) lane clustering, and bounded quadratic/linear curve fitting (`left_curve_points`, `right_curve_points`).
+
+### Evaluation of Dedicated Pretrained Lane Models (vs. SegFormer-Guided Multi-Cue CV)
+Evaluated lightweight open-source models (e.g., `UFLD ResNet-18`, `lane-detection-unet-resnet34` ONNX, `YOLOP`) against our hardware constraints (**Windows 11, Python 3.12.3, RTX 3050 6 GB VRAM, 11.7 GB RAM**):
+- **VRAM & Memory Budget:** SpaceDrive 2.0 already runs YOLO11n + Depth Anything V2 Small + SegFormer-B0 concurrently; adding a 4th deep network and `onnxruntime` dependencies increases peak memory (~100–350 MB) without benefit over reusing SegFormer's semantic road mask.
+- **Domain Mismatch:** Lightweight TuSimple/CULane models are predominantly trained on US-style highways with fixed aspect ratios and often hallucinate lanes on unmarked urban plazas (`scene-0916 #18`) or miss left-hand-drive Singapore intersections/curves (`scene-0061 #2`).
+- **Selected Design:** Keep zero additional DL weights and refine `cv-multi-cue-perspective` guided by SegFormer-B0 (`~250–380 ms` lane analysis at canonical `720p` CPU + zero extra VRAM; `0` false positives on unmarked plaza `#18`, `13` clean Left/Right segments on `scene-0061 #1`).

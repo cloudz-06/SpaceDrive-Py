@@ -222,6 +222,10 @@ def process_video(
                         canvas,
                         road_res.road_mask if road_res.road_detected else None,
                         road_res.lane_mask if road_res.lane_markings_detected else None,
+                        left_mask=road_res.left_lane_mask if road_res.left_lane_detected else None,
+                        right_mask=road_res.right_lane_mask if road_res.right_lane_detected else None,
+                        left_curve_points=road_res.left_curve_points,
+                        right_curve_points=road_res.right_curve_points,
                     )
 
             depth_info: Dict[str, Any] = {"available": False, "type": "not_run"}

@@ -108,10 +108,12 @@ ROAD_SCENE_CLASSES: tuple[str, ...] = (
 DEPTH_MODEL_ID: str = "depth-anything/Depth-Anything-V2-Small-hf"
 DEPTH_FALLBACK_COLORMAP: str = "inferno"
 
-# Road & Lane Analysis (SegFormer-B0 Cityscapes + CV in-road lane filter)
+# Road & Lane Analysis (SegFormer-B0 Cityscapes + Multi-Cue Perspective Lane Detector)
 ROAD_SEG_MODEL_ID: str = "nvidia/segformer-b0-finetuned-cityscapes-1024-1024"
 CITYSCAPES_ROAD_CLASS_ID: int = 0
 CITYSCAPES_SIDEWALK_CLASS_ID: int = 1
+LANE_CANONICAL_HEIGHT: int = 720
+LANE_DETECTOR_METHOD: str = "cv-multi-cue-perspective"
 
 # Object Tracking (Ultralytics ByteTrack)
 BYTETRACK_CONFIG: str = "bytetrack.yaml"

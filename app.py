@@ -295,24 +295,92 @@ def _render_image_perception_results(res: ImagePerceptionResult) -> None:
     if road_res is not None:
         st.subheader("Road Segmentation & Lane Analysis")
         if road_res.available and road_res.overlay_bgr is not None:
-            st.info(road_res.note)
-            r_col1, r_col2 = st.columns([1.4, 1.0])
-            r_col1.image(
-                _bgr_to_rgb(road_res.overlay_bgr),
+            lm1, lm2, lm3, lm4 = st.columns(4)
+            lm1.metric(
+                "Left Lane (Cyan)",
+                f"Detected ({road_res.left_segment_count} seg)"
+                if road_res.left_lane_detected
+                else "Not Detected",
+            )
+            lm2.metric(
+                "Right Lane (Yellow)",
+                f"Detected ({road_res.right_segment_count} seg)"
+                if road_res.right_lane_detected
+                else "Not Detected",
+            )
+            lm3.metric(
+                "Total Segments / Coverage",
+                f"{road_res.lane_segment_count} seg | {road_res.lane_coverage_pct:.2f}%",
+            )
+            lm4.metric(
+                "Lane / Total Time",
+                f"{road_res.lane_inference_time_ms:.1f} ms / {road_res.inference_time_ms:.1f} ms",
+            )
+
+            if not road_res.lane_markings_detected:
+                st.warning(
+                    "No painted lane markings detected in this scene "
+                    f"(Road coverage: {road_res.road_coverage_pct:.2f}%). "
+                    "No imaginary lane overlays are drawn."
+                )
+            else:
+                st.info(road_res.note)
+
+            # Side-by-side Original vs Lane Detection Result
+            l_orig_col, l_det_col = st.columns(2)
+            l_orig_col.image(
+                res.image_result.image_rgb,
+                caption="Original Real-World Image",
+                use_container_width=True,
+            )
+            lane_vis_bgr = (
+                road_res.lane_overlay_bgr
+                if road_res.lane_overlay_bgr is not None
+                else road_res.overlay_bgr
+            )
+            l_det_col.image(
+                _bgr_to_rgb(lane_vis_bgr),
                 caption=(
-                    f"Green = SegFormer Drivable Road | Cyan/Yellow = In-Road Detected Lane Markings "
-                    f"| {road_res.inference_time_ms:.1f} ms"
+                    "Lane Marking Detection Result (Cyan = Left Lane | Yellow = Right Lane)"
+                    if road_res.lane_markings_detected
+                    else "Lane Marking Detection Result (No Lane Markings Detected)"
                 ),
                 use_container_width=True,
             )
-            r_col2.json(road_res.metadata_dict())
+
+            # Road Segmentation, Combined Road + Lane Overlay, and Metadata
+            r_tab1, r_tab2, r_tab3 = st.tabs(
+                ["Combined Road & Lane Overlay", "SegFormer Road Segmentation", "Telemetry JSON"]
+            )
+            with r_tab1:
+                st.image(
+                    _bgr_to_rgb(road_res.overlay_bgr),
+                    caption=(
+                        f"Green = SegFormer Drivable Road ({road_res.road_coverage_pct:.1f}%) | "
+                        f"Cyan = Left | Yellow = Right | {road_res.inference_time_ms:.1f} ms"
+                    ),
+                    use_container_width=True,
+                )
+            with r_tab2:
+                road_only_bgr = (
+                    road_res.road_only_overlay_bgr
+                    if road_res.road_only_overlay_bgr is not None
+                    else road_res.overlay_bgr
+                )
+                st.image(
+                    _bgr_to_rgb(road_only_bgr),
+                    caption=f"SegFormer-B0 Drivable Road Mask ({road_res.road_coverage_pct:.2f}%)",
+                    use_container_width=True,
+                )
+            with r_tab3:
+                st.json(road_res.metadata_dict())
         elif road_res.error:
             st.error(f"Road segmentation unavailable: {road_res.error}")
 
     # Timing breakdown & Download Controls
     st.subheader("Downloads & Saved Outputs")
-    dl1, dl2, dl3, dl4 = st.columns(4)
-    dl1.download_button(
+    dl_cols = st.columns(5)
+    dl_cols[0].download_button(
         "Download Detections (PNG)",
         data=_encode_png_bytes(res.annotated_bgr),
         file_name="detections.png",
@@ -320,22 +388,30 @@ def _render_image_perception_results(res: ImagePerceptionResult) -> None:
         use_container_width=True,
     )
     if depth_res and depth_res.available and depth_res.depth_colormap_bgr is not None:
-        dl2.download_button(
+        dl_cols[1].download_button(
             "Download Depth Map (PNG)",
             data=_encode_png_bytes(depth_res.depth_colormap_bgr),
             file_name="relative_depth.png",
             mime="image/png",
             use_container_width=True,
         )
+    if road_res and road_res.available and road_res.lane_overlay_bgr is not None:
+        dl_cols[2].download_button(
+            "Download Lanes (PNG)",
+            data=_encode_png_bytes(road_res.lane_overlay_bgr),
+            file_name="lanes.png",
+            mime="image/png",
+            use_container_width=True,
+        )
     if road_res and road_res.available and road_res.overlay_bgr is not None:
-        dl3.download_button(
-            "Download Road Overlay (PNG)",
+        dl_cols[3].download_button(
+            "Download Road + Lanes (PNG)",
             data=_encode_png_bytes(road_res.overlay_bgr),
             file_name="road_lanes.png",
             mime="image/png",
             use_container_width=True,
         )
-    dl4.download_button(
+    dl_cols[4].download_button(
         "Download Scene JSON",
         data=json.dumps(res.record, indent=2),
         file_name="scene_perception.json",

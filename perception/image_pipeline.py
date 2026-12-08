@@ -48,6 +48,7 @@ class ImagePerceptionResult:
     source_metadata: Optional[Dict[str, Any]]
     img_out_path: Optional[Path] = None
     road_out_path: Optional[Path] = None
+    lane_out_path: Optional[Path] = None
     depth_vis_path: Optional[Path] = None
     depth_npy_path: Optional[Path] = None
     json_path: Optional[Path] = None
@@ -134,6 +135,7 @@ def process_image(
 
     img_out_path: Optional[Path] = None
     road_out_path: Optional[Path] = None
+    lane_out_path: Optional[Path] = None
     depth_vis_path: Optional[Path] = None
     depth_npy_path: Optional[Path] = None
     json_path: Optional[Path] = None
@@ -157,6 +159,8 @@ def process_image(
 
         if road_res and road_res.available and road_res.overlay_bgr is not None:
             road_out_path = save_processed_image(road_res.overlay_bgr, dirs["images"] / f"{stem}_road_lanes.png")
+            if road_res.lane_overlay_bgr is not None:
+                lane_out_path = save_processed_image(road_res.lane_overlay_bgr, dirs["images"] / f"{stem}_lanes.png")
 
         json_path = export_json_record(record, dirs["json"] / f"{stem}_perception.json")
 
@@ -173,6 +177,7 @@ def process_image(
         source_metadata=meta_dict,
         img_out_path=img_out_path,
         road_out_path=road_out_path,
+        lane_out_path=lane_out_path,
         depth_vis_path=depth_vis_path,
         depth_npy_path=depth_npy_path,
         json_path=json_path,

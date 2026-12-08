@@ -9,7 +9,11 @@ import numpy as np
 import torch
 
 from perception.depth_estimation import MonocularDepthEstimator
-from perception.road_segmentation import RoadLaneAnalyzer, detect_lane_markings_in_road
+from perception.road_segmentation import (
+    RoadLaneAnalyzer,
+    detect_lane_markings_detailed,
+    detect_lane_markings_in_road,
+)
 
 
 class _FakeDepthModel:
@@ -123,3 +127,54 @@ def test_detect_lane_markings_empty_mask():
     lanes, cnt = detect_lane_markings_in_road(img, mask)
     assert cnt == 0
     assert int(lanes.sum()) == 0
+
+
+def test_lane_detector_left_right_colors_dashed_and_roi_fallback():
+    h, w = 360, 640
+    img = np.full((h, w, 3), 60, dtype=np.uint8)
+    # Dashed white left lane & yellow right lane in lower perspective region
+    for y0, y1 in [(345, 315), (295, 270), (250, 228), (212, 194)]:
+        x0_l = int(140 + (350 - y0) * 0.65)
+        x1_l = int(140 + (350 - y1) * 0.65)
+        cv2.line(img, (x0_l, y0), (x1_l, y1), (242, 242, 242), 6)
+
+        x0_r = int(500 - (350 - y0) * 0.65)
+        x1_r = int(500 - (350 - y1) * 0.65)
+        cv2.line(img, (x0_r, y0), (x1_r, y1), (40, 200, 235), 6)
+
+    # With healthy SegFormer road mask covering bottom half
+    road_mask = np.zeros((h, w), dtype=np.uint8)
+    road_mask[175:, :] = 1
+    with_road = detect_lane_markings_detailed(img, road_mask, use_road_mask=True)
+    assert with_road.lane_markings_detected is True
+    assert with_road.left_lane_detected is True
+    assert with_road.right_lane_detected is True
+    assert with_road.lane_segment_count >= 2
+    assert with_road.road_mask_used is True
+
+    # Imperfect / absent road mask still succeeds via perspective ROI fallback
+    no_road = detect_lane_markings_detailed(img, None, use_road_mask=False)
+    assert no_road.lane_markings_detected is True
+    assert no_road.left_lane_detected is True
+    assert no_road.right_lane_detected is True
+    assert no_road.road_mask_used is False
+
+    # Verify Cyan left / Yellow right rendering + zero hallucination on blank road
+    analyzer = RoadLaneAnalyzer(
+        prefer_gpu=False,
+        backend_loader=lambda mid, dev: (_fake_processor, _FakeRoadSegModel()),
+    )
+    res_lanes = analyzer.analyze(img)
+    assert res_lanes.left_lane_detected is True
+    assert res_lanes.right_lane_detected is True
+    assert res_lanes.lane_overlay_bgr is not None
+    # Left mask rendered Cyan (B=255, G=255, R=0); Right mask Yellow (B=0, G=255, R=255)
+    assert np.all(res_lanes.lane_overlay_bgr[res_lanes.left_lane_mask > 0] == [255, 255, 0])
+    assert np.all(res_lanes.lane_overlay_bgr[res_lanes.right_lane_mask > 0] == [0, 255, 255])
+
+    plain_road = np.full((h, w, 3), 55, dtype=np.uint8)
+    res_plain = analyzer.analyze(plain_road)
+    assert res_plain.lane_markings_detected is False
+    assert res_plain.left_lane_detected is False
+    assert res_plain.right_lane_detected is False
+    assert np.array_equal(res_plain.lane_overlay_bgr, plain_road)
