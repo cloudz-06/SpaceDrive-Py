@@ -7,6 +7,7 @@ Real-World nuScenes CAM_FRONT Image Gallery).
 Launch with: streamlit run app.py
 """
 
+import importlib
 import json
 import os
 from pathlib import Path
@@ -86,9 +87,23 @@ class PerceptionRegistry:
 
 
 @st.cache_resource
-def get_model_registry(prefer_gpu: bool = True) -> PerceptionRegistry:
+def get_model_registry(
+    prefer_gpu: bool = True, _cache_version: str = "2026.12-lane-v2"
+) -> PerceptionRegistry:
     """Returns cached PerceptionRegistry instance across Streamlit reruns."""
-    return PerceptionRegistry(prefer_gpu=prefer_gpu)
+    import perception.road_segmentation as road_seg_mod
+    import utils.visualization as vis_mod
+
+    if not hasattr(vis_mod, "overlay_lanes"):
+        importlib.reload(vis_mod)
+    if not hasattr(road_seg_mod, "detect_lane_markings_detailed"):
+        importlib.reload(road_seg_mod)
+    reg = PerceptionRegistry(prefer_gpu=prefer_gpu)
+    reg.road_analyzer = road_seg_mod.RoadLaneAnalyzer(
+        model_id=ROAD_SEG_MODEL_ID,
+        prefer_gpu=prefer_gpu,
+    )
+    return reg
 
 
 @st.cache_data(show_spinner=False)
@@ -295,18 +310,22 @@ def _render_image_perception_results(res: ImagePerceptionResult) -> None:
     if road_res is not None:
         st.subheader("Road Segmentation & Lane Analysis")
         if road_res.available and road_res.overlay_bgr is not None:
+            left_det = getattr(road_res, "left_lane_detected", False)
+            right_det = getattr(road_res, "right_lane_detected", False)
+            left_cnt = getattr(road_res, "left_segment_count", 0)
+            right_cnt = getattr(road_res, "right_segment_count", 0)
+            lane_ms = getattr(road_res, "lane_inference_time_ms", 0.0)
+            lane_vis_bgr = getattr(road_res, "lane_overlay_bgr", None)
+            road_only_bgr = getattr(road_res, "road_only_overlay_bgr", None)
+
             lm1, lm2, lm3, lm4 = st.columns(4)
             lm1.metric(
                 "Left Lane (Cyan)",
-                f"Detected ({road_res.left_segment_count} seg)"
-                if road_res.left_lane_detected
-                else "Not Detected",
+                f"Detected ({left_cnt} seg)" if left_det else "Not Detected",
             )
             lm2.metric(
                 "Right Lane (Yellow)",
-                f"Detected ({road_res.right_segment_count} seg)"
-                if road_res.right_lane_detected
-                else "Not Detected",
+                f"Detected ({right_cnt} seg)" if right_det else "Not Detected",
             )
             lm3.metric(
                 "Total Segments / Coverage",
@@ -314,7 +333,7 @@ def _render_image_perception_results(res: ImagePerceptionResult) -> None:
             )
             lm4.metric(
                 "Lane / Total Time",
-                f"{road_res.lane_inference_time_ms:.1f} ms / {road_res.inference_time_ms:.1f} ms",
+                f"{lane_ms:.1f} ms / {road_res.inference_time_ms:.1f} ms",
             )
 
             if not road_res.lane_markings_detected:
@@ -333,13 +352,8 @@ def _render_image_perception_results(res: ImagePerceptionResult) -> None:
                 caption="Original Real-World Image",
                 use_container_width=True,
             )
-            lane_vis_bgr = (
-                road_res.lane_overlay_bgr
-                if road_res.lane_overlay_bgr is not None
-                else road_res.overlay_bgr
-            )
             l_det_col.image(
-                _bgr_to_rgb(lane_vis_bgr),
+                _bgr_to_rgb(lane_vis_bgr if lane_vis_bgr is not None else road_res.overlay_bgr),
                 caption=(
                     "Lane Marking Detection Result (Cyan = Left Lane | Yellow = Right Lane)"
                     if road_res.lane_markings_detected
@@ -362,13 +376,8 @@ def _render_image_perception_results(res: ImagePerceptionResult) -> None:
                     use_container_width=True,
                 )
             with r_tab2:
-                road_only_bgr = (
-                    road_res.road_only_overlay_bgr
-                    if road_res.road_only_overlay_bgr is not None
-                    else road_res.overlay_bgr
-                )
                 st.image(
-                    _bgr_to_rgb(road_only_bgr),
+                    _bgr_to_rgb(road_only_bgr if road_only_bgr is not None else road_res.overlay_bgr),
                     caption=f"SegFormer-B0 Drivable Road Mask ({road_res.road_coverage_pct:.2f}%)",
                     use_container_width=True,
                 )
@@ -395,10 +404,11 @@ def _render_image_perception_results(res: ImagePerceptionResult) -> None:
             mime="image/png",
             use_container_width=True,
         )
-    if road_res and road_res.available and road_res.lane_overlay_bgr is not None:
+    lane_dl_bgr = getattr(road_res, "lane_overlay_bgr", None) if road_res else None
+    if road_res and road_res.available and lane_dl_bgr is not None:
         dl_cols[2].download_button(
             "Download Lanes (PNG)",
-            data=_encode_png_bytes(road_res.lane_overlay_bgr),
+            data=_encode_png_bytes(lane_dl_bgr),
             file_name="lanes.png",
             mime="image/png",
             use_container_width=True,

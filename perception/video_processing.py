@@ -218,14 +218,16 @@ def process_video(
                 road_res = road_analyzer.analyze(frame_bgr)
                 road_info = road_res.metadata_dict()
                 if road_res.available:
+                    left_ok = getattr(road_res, "left_lane_detected", False)
+                    right_ok = getattr(road_res, "right_lane_detected", False)
                     canvas = overlay_road_and_lanes(
                         canvas,
                         road_res.road_mask if road_res.road_detected else None,
                         road_res.lane_mask if road_res.lane_markings_detected else None,
-                        left_mask=road_res.left_lane_mask if road_res.left_lane_detected else None,
-                        right_mask=road_res.right_lane_mask if road_res.right_lane_detected else None,
-                        left_curve_points=road_res.left_curve_points,
-                        right_curve_points=road_res.right_curve_points,
+                        left_mask=getattr(road_res, "left_lane_mask", None) if left_ok else None,
+                        right_mask=getattr(road_res, "right_lane_mask", None) if right_ok else None,
+                        left_curve_points=getattr(road_res, "left_curve_points", None),
+                        right_curve_points=getattr(road_res, "right_curve_points", None),
                     )
 
             depth_info: Dict[str, Any] = {"available": False, "type": "not_run"}

@@ -159,8 +159,9 @@ def process_image(
 
         if road_res and road_res.available and road_res.overlay_bgr is not None:
             road_out_path = save_processed_image(road_res.overlay_bgr, dirs["images"] / f"{stem}_road_lanes.png")
-            if road_res.lane_overlay_bgr is not None:
-                lane_out_path = save_processed_image(road_res.lane_overlay_bgr, dirs["images"] / f"{stem}_lanes.png")
+            lane_overlay = getattr(road_res, "lane_overlay_bgr", None)
+            if lane_overlay is not None:
+                lane_out_path = save_processed_image(lane_overlay, dirs["images"] / f"{stem}_lanes.png")
 
         json_path = export_json_record(record, dirs["json"] / f"{stem}_perception.json")
 
