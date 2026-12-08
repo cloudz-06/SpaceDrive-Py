@@ -7,14 +7,28 @@
 [![Python](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![PyTorch CUDA](https://img.shields.io/badge/PyTorch-CUDA%2012.6-EE4C2C?logo=pytorch&logoColor=white)](https://pytorch.org/)
 [![Streamlit](https://img.shields.io/badge/Dashboard-Streamlit-FF4B4B?logo=streamlit&logoColor=white)](app.py)
-[![pytest](https://img.shields.io/badge/Tests-50%20Passed%20(pytest)-2EA44F?logo=pytest&logoColor=white)](#-testing--verification)
+[![pytest](https://img.shields.io/badge/Tests-55%20Passed%20(pytest)-2EA44F?logo=pytest&logoColor=white)](#-testing--verification)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Paper](https://img.shields.io/badge/Inspired%20by-SpaceDrive%20(CVPR%202026)-8A2BE2)](#-research-background--scope)
 
 **Week 1 Visual Perception + Core SpaceDrive-Py Spatial Awareness & Trajectory Planning.**  
 *Upload real road photographs or short driving videos to detect vehicles and pedestrians (`YOLO11n`), estimate relative monocular depth (`Depth Anything V2 Small`), segment drivable roads & lane markings (`SegFormer-B0`), track objects across frames (`ByteTrack`), inspect outputs in an interactive Streamlit dashboard, and export structured JSON.*
 
-[Features](#-week-1-perception-features) • [Hardware & Setup](#-environment-setup--installation) • [Launch Dashboard](#-launching-the-streamlit-dashboard) • [Image & Video Usage](#-how-to-use-image--video-pipelines) • [Architecture](#-system-architecture) • [Week 1 Report](docs/WEEK_1_IMPLEMENTATION_REPORT.md)
+[Live Demo](#-live-demo) • [Features](#-week-1-perception-features) • [Hardware & Setup](#-environment-setup--installation) • [Launch Dashboard](#-launching-the-streamlit-dashboard) • [Image & Video Usage](#-how-to-use-image--video-pipelines) • [Architecture](#-system-architecture) • [Week 1 Report](docs/WEEK_1_IMPLEMENTATION_REPORT.md)
+
+</div>
+
+---
+
+## ▶ Live Demo
+
+Walkthrough of **SpaceDrive 2.0** running live on an **RTX 3050 Laptop GPU** (`nuScenes Real-World Gallery`, `YOLO11n` object detection, `Depth Anything V2` relative depth estimation, and `SegFormer-B0` + multi-cue Left/Right lane detection on `scene-0061` and urban street scenes):
+
+<div align="center">
+
+[![SpaceDrive 2.0 Live Demo Walkthrough](assets/spacedrive_demo_preview.webp)](assets/spacedrive_demo.mp4)
+
+**[▶ Watch / Download Full HD Demo Video (`assets/spacedrive_demo.mp4` · 1280×680 · 2 min)](assets/spacedrive_demo.mp4)**
 
 </div>
 

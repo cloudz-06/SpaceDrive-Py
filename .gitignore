@@ -26,6 +26,7 @@ dist/
 *.pth
 *.onnx
 *.npy
+sample vid of it running .mp4
 data/nuscenes/*
 !data/nuscenes/.gitkeep
 outputs/images/*.png
