@@ -141,6 +141,15 @@ def check_nuscenes_availability(
     required_tables = ("scene.json", "sample.json", "sample_data.json", "sensor.json")
     missing = [t for t in required_tables if not (meta_dir / t).is_file()]
     if missing:
+        has_panoptic_only = (meta_dir / "panoptic.json").is_file() or (root / "panoptic" / version).is_dir()
+        if has_panoptic_only:
+            return (
+                False,
+                f"Detected nuScenes Panoptic extension files (`panoptic/` / `panoptic.json`) inside `{root}`, "
+                f"which contain LiDAR panoptic labels only and no camera images. Download the base `{version}` "
+                f"dataset archive (`{version}.tgz`, ~4 GB, containing `samples/CAM_FRONT/` and "
+                f"{', '.join(missing)}) from {NUSCENES_OFFICIAL_URL} and extract it into `{root}`.",
+            )
         return (
             False,
             f"nuScenes metadata for version `{version}` is incomplete inside `{meta_dir}` "

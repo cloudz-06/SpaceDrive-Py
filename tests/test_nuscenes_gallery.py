@@ -247,6 +247,16 @@ def test_missing_dataset_handled_gracefully(tmp_path: Path):
     assert status.entries == []
     assert "nuscenes" in status.message.lower()
 
+    # Panoptic-only extension without base v1.0-mini camera/scene metadata is diagnosed clearly
+    panoptic_root = tmp_path / "panoptic_only"
+    (panoptic_root / "v1.0-mini").mkdir(parents=True, exist_ok=True)
+    (panoptic_root / "panoptic" / "v1.0-mini").mkdir(parents=True, exist_ok=True)
+    (panoptic_root / "v1.0-mini" / "panoptic.json").write_text("[]", encoding="utf-8")
+    ok_pan, msg_pan = check_nuscenes_availability(panoptic_root, "v1.0-mini")
+    assert ok_pan is False
+    assert "panoptic" in msg_pan.lower()
+    assert "samples/cam_front" in msg_pan.lower()
+
 
 def test_devkit_gallery_cam_front_metadata_and_caching(tmp_path: Path):
     clear_gallery_cache()
