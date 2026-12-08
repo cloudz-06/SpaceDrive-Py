@@ -268,17 +268,104 @@ def run_pipeline(scene: Scene) -> int:
     return 0
 
 
+def _run_image_cli(image_path: str, conf: float) -> int:
+    """Runs Week 1 image perception pipeline from CLI and exports outputs."""
+    from pathlib import Path
+    from perception.depth_estimation import MonocularDepthEstimator
+    from perception.image_input import load_image_from_path
+    from perception.object_detection import ObjectDetector
+    from perception.road_segmentation import RoadLaneAnalyzer
+    from utils.export import (
+        build_frame_record,
+        ensure_output_directories,
+        export_json_record,
+        save_depth_outputs,
+        save_processed_image,
+    )
+    from utils.visualization import draw_detections
+
+    dirs = ensure_output_directories()
+    loaded = load_image_from_path(image_path)
+    stem = Path(loaded.metadata.filename).stem
+
+    detector = ObjectDetector()
+    det_res = detector.detect(loaded.image_bgr, conf_threshold=conf)
+    annotated_bgr = draw_detections(loaded.image_bgr, det_res.detections, show_tracking_id=False)
+    save_processed_image(annotated_bgr, dirs["images"] / f"{stem}_detections.png")
+    detector.unload_model()
+
+    depth_est = MonocularDepthEstimator()
+    depth_res = depth_est.estimate_depth(loaded.image_bgr)
+    if depth_res.available and depth_res.depth_normalized is not None and depth_res.depth_colormap_bgr is not None:
+        save_depth_outputs(depth_res.depth_colormap_bgr, depth_res.depth_normalized, dirs["depth"], stem)
+    depth_est.unload_model()
+
+    road = RoadLaneAnalyzer()
+    road_res = road.analyze(loaded.image_bgr)
+    if road_res.available and road_res.overlay_bgr is not None:
+        save_processed_image(road_res.overlay_bgr, dirs["images"] / f"{stem}_road_lanes.png")
+    road.unload_model()
+
+    record = build_frame_record(
+        frame_id=0,
+        image_width=loaded.metadata.width,
+        image_height=loaded.metadata.height,
+        detections=det_res.detections,
+        depth_info=depth_res.metadata_dict(),
+        road_info=road_res.metadata_dict(),
+        source_name=loaded.metadata.filename,
+    )
+    json_path = export_json_record(record, dirs["json"] / f"{stem}_perception.json")
+    print(f"Image perception complete: {det_res.count} objects detected.")
+    print(f"Depth type: {depth_res.depth_type} | Road note: {road_res.note}")
+    print(f"JSON saved to: {json_path}")
+    return 0
+
+
+def _run_video_cli(video_path: str, conf: float, stride: int, max_frames: int) -> int:
+    """Runs Week 1 sequential video + ByteTrack pipeline from CLI."""
+    from perception.object_tracking import ByteTrackObjectTracker
+    from perception.video_processing import process_video
+
+    tracker = ByteTrackObjectTracker()
+    res = process_video(
+        video_path=video_path,
+        tracker=tracker,
+        frame_stride=stride,
+        max_frames=max_frames,
+        conf_threshold=conf,
+        save_outputs=True,
+    )
+    tracker.unload_model()
+    print(f"Video processing complete: {res.processed_frames} sampled frames in {res.total_time_sec:.2f}s.")
+    print(f"Unique ByteTrack IDs: {res.unique_tracking_ids}")
+    print(f"Annotated video: {res.output_video_path}")
+    print(f"JSON export: {res.output_json_path}")
+    return 0
+
+
 def main(argv: Optional[List[str]] = None) -> int:
-    """CLI entry point matching SpaceDrive-C flags (--demo, --tests, --all)."""
+    """CLI entry point matching SpaceDrive-C flags plus Week 1 --image/--video."""
     parser = argparse.ArgumentParser(
-        description="SpaceDrive-Py: 3D Spatial Awareness and Autonomous Trajectory Planning"
+        description="SpaceDrive 2.0: 3D Spatial Awareness, Visual Perception, and Trajectory Planning"
     )
     parser.add_argument("--demo", action="store_true", help="Run hard-coded demo scene")
     parser.add_argument("--tests", action="store_true", help="Run built-in self-tests only")
     parser.add_argument("--all", action="store_true", help="Run self-tests and all 8 scenarios")
+    parser.add_argument("--image", type=str, default=None, help="Run perception pipeline on an image path")
+    parser.add_argument("--video", type=str, default=None, help="Run tracking pipeline on a video path")
+    parser.add_argument("--conf", type=float, default=0.35, help="Detection confidence threshold")
+    parser.add_argument("--stride", type=int, default=2, help="Video frame stride")
+    parser.add_argument("--max-frames", type=int, default=90, help="Max video frames to process")
     args = parser.parse_args(argv)
 
     print_banner()
+
+    if args.image:
+        return _run_image_cli(args.image, args.conf)
+
+    if args.video:
+        return _run_video_cli(args.video, args.conf, args.stride, args.max_frames)
 
     if args.tests:
         pe_fails = run_pe_tests()

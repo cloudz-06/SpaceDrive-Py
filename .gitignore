@@ -21,6 +21,19 @@ build/
 dist/
 *.egg-info/
 
+# Model weights & generated runtime artifacts
+*.pt
+*.pth
+*.onnx
+*.npy
+outputs/images/*.png
+outputs/images/*.jpg
+outputs/depth/*.png
+outputs/depth/*.npy
+outputs/videos/*.mp4
+outputs/videos/*.avi
+outputs/json/*.json
+
 # IDE / OS files
 .vscode/
 .idea/

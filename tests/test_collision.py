@@ -148,8 +148,10 @@ def test_c_vs_python_full_parity():
         return
 
     c_proc = subprocess.run([str(c_exe), "--all"], capture_output=True, text=True, encoding="utf-8")
+    import sys
+
     py_proc = subprocess.run(
-        ["python", str(py_root / "main.py"), "--all"],
+        [sys.executable, str(py_root / "main.py"), "--all"],
         cwd=str(py_root),
         capture_output=True,
         text=True,

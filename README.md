@@ -1,332 +1,211 @@
 <div align="center">
 
-# SpaceDrive-Py
+# SpaceDrive 2.0
 
-### 3D Spatial Awareness & Autonomous Trajectory Planning Using Python
+### Real-World Visual Perception, 3D Spatial Awareness & Autonomous Trajectory Planning in Python
 
-[![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
-[![NumPy](https://img.shields.io/badge/NumPy-1.24%2B-013243?logo=numpy&logoColor=white)](https://numpy.org/)
-[![pytest](https://img.shields.io/badge/Tests-31%20Passed%20(pytest)-2EA44F?logo=pytest&logoColor=white)](#-testing--verification)
+[![Python](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![PyTorch CUDA](https://img.shields.io/badge/PyTorch-CUDA%2012.6-EE4C2C?logo=pytorch&logoColor=white)](https://pytorch.org/)
+[![Streamlit](https://img.shields.io/badge/Dashboard-Streamlit-FF4B4B?logo=streamlit&logoColor=white)](app.py)
+[![pytest](https://img.shields.io/badge/Tests-50%20Passed%20(pytest)-2EA44F?logo=pytest&logoColor=white)](#-testing--verification)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Paper](https://img.shields.io/badge/Inspired%20by-SpaceDrive%20(CVPR%202026)-8A2BE2)](#-research-background--scope)
 
-**A clean, modular, NumPy-powered Python implementation of 3D continuous positional encoding, deterministic spatial reasoning, kinematic trajectory planning, and parametric segment-level collision avoidance — migrated from SpaceDrive-C with verified numerical parity.**
+**Week 1 Visual Perception + Core SpaceDrive-Py Spatial Awareness & Trajectory Planning.**  
+*Upload real road photographs or short driving videos to detect vehicles and pedestrians (`YOLO11n`), estimate relative monocular depth (`Depth Anything V2 Small`), segment drivable roads & lane markings (`SegFormer-B0`), track objects across frames (`ByteTrack`), inspect outputs in an interactive Streamlit dashboard, and export structured JSON.*
 
-[Quick Start](#-quick-start) • [Architecture](#-architecture) • [Interactive Guide](#-interactive-input-guide) • [Mathematics](#-mathematical-formulation) • [Benchmark Scenarios](#-benchmark-scenarios) • [Migration Notes](MIGRATION_NOTES.md)
+[Features](#-week-1-perception-features) • [Hardware & Setup](#-environment-setup--installation) • [Launch Dashboard](#-launching-the-streamlit-dashboard) • [Image & Video Usage](#-how-to-use-image--video-pipelines) • [Architecture](#-system-architecture) • [Week 1 Report](docs/WEEK_1_IMPLEMENTATION_REPORT.md)
 
 </div>
 
 ---
 
-## Table of Contents
+## 1. Project Introduction
 
-- [Overview](#-overview)
-- [Research Background & Scope](#-research-background--scope)
-- [Key Features](#-key-features)
-- [Architecture](#-architecture)
-- [Quick Start](#-quick-start)
-- [Interactive Input Guide](#-interactive-input-guide)
-- [Mathematical Formulation](#-mathematical-formulation)
-- [Project Structure & Modules](#-project-structure--modules)
-- [Benchmark Scenarios](#-benchmark-scenarios)
-- [Sample Terminal Output](#-sample-terminal-output)
-- [Testing & Verification](#-testing--verification)
-- [Current Limitations](#-current-limitations)
-- [License & Attribution](#-license--attribution)
+**SpaceDrive 2.0** evolves the original deterministic SpaceDrive spatial reasoning and kinematic trajectory planning prototype (originally written in C and migrated to Python in v1.0) into a working **real-world computer vision perception system** inspired by:
+
+> **Li et al.**, *"SpaceDrive: Infusing Spatial Awareness into VLM-based Autonomous Driving"*, **CVPR 2026**.
+
+**Week 1 Scope:** Replace manual coordinate entry with real-world visual perception on street photographs and short driving videos, while keeping all existing v1.0 spatial encoding, spatial reasoning, trajectory planning, and regression tests completely intact.
+
+*(Note: SpaceDrive 2.0 is a research-inspired academic engineering prototype, not a full reproduction of Qwen2.5-VL, UniDepthV2 neural training, or closed-loop VLM control.)*
 
 ---
 
-## Overview
+## 2. Week 1 Objectives & Implemented Features
 
-**SpaceDrive-Py** simulates an end-to-end 3D-aware autonomous driving decision pipeline on CPU using Python and NumPy. Given the ego vehicle's 3D coordinates and surrounding obstacles in an **ISO 8855 right-handed vehicle frame**, the pipeline:
-
-1. **Models the 3D Environment** with typed obstacle bounding envelopes and configurable safety zones.
-2. **Encodes Continuous 3D Coordinates** using the multi-scale **3D Sine-Cosine Positional Encoding** formulation from Section 3.1 of *SpaceDrive* (CVPR 2026).
-3. **Performs Deterministic Spatial Reasoning** to compute Euclidean distances, 8-way directional sectors, safety zone alerts, and hazard proximity rankings.
-4. **Synthesizes 5 Kinematic Candidate Paths** over a **16 m planning horizon** (8 Bird's-Eye-View waypoints per path), encoding every waypoint with $Z = 0$ BEV PE.
-5. **Executes Two-Level Collision Detection** (waypoint checks + continuous parametric line-segment projection) and selects the optimal safe path — or triggers an **Emergency Stop** if all paths are blocked.
-
----
-
-## Research Background & Scope
-
-> **Paper:** Li et al., *"SpaceDrive: Infusing Spatial Awareness into VLM-based Autonomous Driving"*, **CVPR 2026**.
-
-Standard Vision-Language Models tokenize spatial coordinates digit-by-digit as discrete text (e.g., `"10.1"` vs `"10.2"`), losing geometric continuity. **SpaceDrive** replaces textual coordinates with continuous multi-frequency 3D sine-cosine **Positional Encodings (PE)** superimposed onto visual tokens and regressed as trajectory representations.
-
-### Honest Scope Distinction
-
-| Component | Original SpaceDrive (CVPR 2026) | SpaceDrive-Py (This Repository) |
+| Feature | Implementation | Key Capabilities |
 | :--- | :--- | :--- |
-| **3D Positional Encoding (Sec 3.1)** | Continuous 3D sine-cosine vectors | Implemented identically (`PE_DIM = 48`, NumPy) |
-| **Scene Input** | Multi-view cameras + UniDepthV2 depth maps | Manual / programmatic 3D coordinates (`Scene`) |
-| **Spatial Reasoning** | Qwen2.5-VL + LoRA visual-spatial attention | Deterministic 3D Euclidean + $30^\circ$ sector cone |
-| **Trajectory Planner** | Learnable neural PE decoder | 5-path kinematic generator + parametric collision & heuristic scoring |
-| **Compute Target** | Multi-GPU cluster (PyTorch) | Lightweight CPU execution (Python + NumPy) |
-
-*Note: This repository does **not** claim to implement Qwen2.5-VL, UniDepthV2, LoRA adapters, or trained neural network weights.*
-
----
-
-## Key Features
-
-- **Exact 3D Positional Encoding (`PE_DIM = 48`)**: Independent $16$-dimensional multi-scale sine-cosine embeddings for $X$, $Y$, and $Z$, plus planar Bird's-Eye-View (`Z = 0`) encoding for waypoints.
-- **8-Way Spatial Hazard Analysis**: Ranks surrounding objects (`Car`, `Truck`, `Bus`, `Pedestrian`, `Cyclist`, `Traffic Cone`, `Barrier`) by 3D distance, labels directional sector (`Ahead`, `Ahead-Left`, `Ahead-Right`, `Behind`, etc.), and flags `⚠ NEAR` threats inside `safety_radius`.
-- **Tunneling-Free Segment Collision Checks**: Tests both discrete waypoints and continuous orthogonal projections onto every segment $[\text{WP}_k, \text{WP}_{k+1}]$.
-- **Multi-Objective Path Scoring & Fail-Safe Stop**: Balances clearance, lane centering, path length, and directional smoothness; automatically recommends an **Emergency Stop** when zero safe paths exist.
-- **Built-in Demo, 8 Scenarios & Interactive CLI**: Includes 17 self-tests, 8 driving scenarios (including vertical 3D overpass separation), and `31` automated `pytest` tests.
+| **Image Input** | `perception/image_input.py` | Accepts JPG/JPEG/PNG uploads, validates integrity, applies EXIF orientation, rejects corrupt files gracefully, extracts dimensions & metadata. |
+| **Object Detection** | `perception/object_detection.py` | Pretrained **YOLO11n** (`yolo11n.pt`) on GPU (`cuda:0`) with CPU fallback; detects `car`, `motorcycle`, `bicycle`, `bus`, `truck`, `person`, `traffic light`, `stop sign`; configurable confidence threshold & class filters. |
+| **Depth Estimation** | `perception/depth_estimation.py` | Pretrained **Depth Anything V2 Small** (`depth-anything/Depth-Anything-V2-Small-hf`); generates inferno depth map + side-by-side comparison; explicitly tagged **`relative` depth (NOT metric distance)**. |
+| **Road & Lane Analysis** | `perception/road_segmentation.py` | **SegFormer-B0 Cityscapes** drivable road segmentation paired with an explicit **in-road CV lane-marking detector** (never pretends lane lines exist on unmarked roads). |
+| **Video Processing** | `perception/video_processing.py` | Sequential OpenCV frame streaming (`.mp4`, `.avi`, `.mov`, `.mkv`), frame stride, duration/frame safety caps, live progress, zero full-video RAM buffering. |
+| **Object Tracking** | `perception/object_tracking.py` | **ByteTrack** multi-object association maintaining consistent tracking IDs across consecutive video frames. |
+| **Streamlit Dashboard** | `app.py` | Dark-themed 5-section research platform (`Home / Overview`, `Image Analysis`, `Video Analysis`, `Scene Analysis`, `System Information`). |
+| **Structured Exports** | `utils/export.py` | Canonical JSON records (`frame_id`, `bbox`, `confidence`, `tracking_id`, `depth.type`, `road_analysis`), PNG overlays, `.npy` depth maps, and annotated `.mp4` videos in `outputs/`. |
+| **v1.0 Core Preserved** | `main.py`, `spatial/`, `planning/` | 48-D Section 3.1 3D Sine-Cosine PE, 8-way spatial reasoning, 5-path kinematic planner, parametric segment collision checking, and C-parity tests remain intact. |
 
 ---
 
-## Architecture
-
-```mermaid
-flowchart TD
-    A["3D Scene Input<br/>(Interactive CLI / Demo / Scenario Builders)"] --> B["input/input_handler.py<br/>Vec3, EgoVehicle, SceneObject, Validation"]
-    B --> C["spatial/spatial_reasoning.py<br/>3D Euclidean Dist, 30° Cone, Safety Zone, Ranking"]
-    B --> D["spatial/positional_encoding.py<br/>48-D 3D Sine-Cosine PE (16 dims/axis)"]
-    B --> E["planning/trajectory.py<br/>5 Candidate Paths × 8 BEV Waypoints (Z=0 PE)"]
-    E --> F["planning/collision.py<br/>Waypoint + Parametric Segment Projection Checks"]
-    F --> G["planning/trajectory_selection.py<br/>Multi-Metric Scoring & Optimal Selection / Emergency Stop"]
-```
-
-### Vehicle Coordinate Convention (ISO 8855 Right-Handed Frame)
-
-```text
-          +X (Forward / Ahead)
-           ▲
-           │
- +Y (Left) ◄─── [ EGO (0,0,0) ] ───► -Y (Right)
-           │
-           ▼
-          -X (Backward / Behind)
-
-  +Z = Upward (overpasses, bridges)   |   -Z = Downward (underpasses, dips)
-```
-
----
-
-## Quick Start
-
-### Prerequisites
-- **Python 3.11+** (tested on Python 3.11 – 3.14)
-- **NumPy** (`>= 1.24.0`)
-- **pytest** (`>= 7.0.0`, for automated test suite)
-
-### Installation
-
-```bash
-git clone https://github.com/cloudz-06/SpaceDrive-Py.git
-cd SpaceDrive-Py
-pip install -r requirements.txt
-```
-
-### Run Modes
-
-| Command | Mode | Description |
-| :--- | :--- | :--- |
-| `python main.py --demo` | **Demo Scene** | Runs a 4-object driving scene (Car ahead, Pedestrian ahead-right, Cone left, Truck behind-left) |
-| `python main.py --all` | **Full Benchmark** | Runs all 17 built-in self-tests + all 8 autonomous driving scenarios |
-| `python main.py --tests` | **Self-Tests** | Runs the 17 built-in PE & collision verification assertions |
-| `python main.py` | **Interactive Mode** | Prompts step-by-step for custom Ego and obstacle 3D coordinates |
-
----
-
-## Interactive Input Guide
-
-When running `python main.py` interactively:
-
-1. **Ego Vehicle Setup**: Enter Ego `X`, `Y`, `Z` in meters (e.g., `0`, `0`, `0`) and **Safety Radius** (press `Enter` to use default `8.0 m`).
-2. **Obstacle Count**: Enter number of objects (`0`–`64`).
-3. **Each Obstacle**: Select its Type Code (`0=Car`, `1=Truck`, `2=Bus`, `3=Pedestrian`, `4=Cyclist`, `5=Cone`, `6=Barrier`, `7=Unknown`) and enter its `X`, `Y`, `Z` position.
-
-<details>
-<summary><b>Click to view a sample interactive input session</b></summary>
-
-```text
---- Ego Vehicle Configuration ---
-  Ego X (forward/backward, m) [default 0]: 0
-  Ego Y (left/right, m)       [default 0]: 0
-  Ego Z (height, m)            [default 0]: 0
-  Safety radius (m)             [default 8.0]: 8
-
---- Surrounding Objects ---
-  Number of objects (0–64): 2
-
-  Object 1:
-  Types: 0=Car 1=Truck 2=Bus 3=Pedestrian 4=Cyclist 5=Cone 6=Barrier 7=Unknown
-  Type: 0
-  X (m): 12
-  Y (m): 0
-  Z (m): 0
-
-  Object 2:
-  Types: 0=Car 1=Truck 2=Bus 3=Pedestrian 4=Cyclist 5=Cone 6=Barrier 7=Unknown
-  Type: 5
-  X (m): 10
-  Y (m): 2.5
-  Z (m): 0
-```
-
-</details>
-
----
-
-## Mathematical Formulation
-
-### 1. 3D Sine-Cosine Positional Encoding
-For coordinate $p$ on axis $a \in \{x, y, z\}$ with $d_a = \text{PE\_DIM}/3 = 16$ dimensions and pair index $i \in \{0, \dots, 7\}$:
-
-$$\text{PE}_a(p, 2i) = \sin\!\left(\frac{p}{10000^{2i / d_a}}\right), \qquad \text{PE}_a(p, 2i+1) = \cos\!\left(\frac{p}{10000^{2i / d_a}}\right)$$
-
-$$\text{PE}(x, y, z) = \bigl[\,\text{PE}_x(x) \;\|\; \text{PE}_y(y) \;\|\; \text{PE}_z(z)\,\bigr] \in [-1, 1]^{48}$$
-
-Planar trajectory waypoints use Bird's-Eye-View encoding $\text{PE}_{\text{BEV}}(x, y) = \text{PE}(x, y, 0)$.
-
-### 2. Candidate Trajectory Kinematics (`16 m` Horizon)
-From `ego.position`, 5 candidate paths generate 8 waypoints at `STEP_FORWARD = 2.0 m` longitudinal intervals:
-
-| Path | Maneuver | Lateral Step (`dy_step`) | Final Lateral Offset (`WP8`) | Arc Length |
-| :---: | :--- | :---: | :---: | :---: |
-| **1** | Straight | `0.0 m` | `0.0 m` | `16.00 m` |
-| **2** | Slight Left | `+0.7 m` | `+5.6 m` | `16.95 m` |
-| **3** | Strong Left | `+1.4 m` | `+11.2 m` | `19.53 m` |
-| **4** | Slight Right | `-0.7 m` | `-5.6 m` | `16.95 m` |
-| **5** | Strong Right | `-1.4 m` | `-11.2 m` | `19.53 m` |
-
-### 3. Continuous Segment-Level Collision Check
-For obstacle $P$ and segment $[A, B] = [\text{WP}_k, \text{WP}_{k+1}]$:
-
-$$t = \operatorname{clamp}\!\left(\frac{(P - A) \cdot (B - A)}{\|B - A\|^2},\; 0,\; 1\right), \qquad Q = A + t(B - A)$$
-
-Collision is flagged if $\|P - Q\|_2 < r_{\text{ego}} + r_{\text{obj}} + 0.10\text{ m}$ (where $r_{\text{ego}} = 1.0\text{ m}$).
-
-### 4. Multi-Metric Scoring Function (Safe Paths Only)
-
-$$\text{score} = 3.0 \cdot \min(\text{min\_clearance},\, 20.0) - 1.5 \cdot \sum_{k=1}^{8} |y_k| - 0.2 \cdot \text{total\_length} + 1.0 \cdot \text{smoothness}$$
-
----
-
-## Project Structure & Modules
+## 3. System Architecture
 
 ```text
 SpaceDrive-Py/
-├── main.py                          # CLI entry point & 17 built-in self-tests
-├── config.py                        # Shared physical constants, PE params, and scoring weights
-├── input/
-│   ├── __init__.py
-│   └── input_handler.py             # Vec3, BoundingBox, EgoVehicle, SceneObject, Scene, CLI input
-├── spatial/
-│   ├── __init__.py
-│   ├── positional_encoding.py       # NumPy vectorized 3D & BEV positional encoding
-│   └── spatial_reasoning.py         # 3D distance, 8-way directional cone, proximity sorting
-├── planning/
-│   ├── __init__.py
-│   ├── trajectory.py                # 5-path kinematic BEV trajectory synthesis
-│   ├── collision.py                 # Waypoint + parametric segment projection collision checks
-│   └── trajectory_selection.py      # Multi-metric scoring, selection, and reporting
-├── examples/
-│   └── demo_scenarios.py            # 8 complete benchmark scenarios
-├── tests/
-│   ├── conftest.py
-│   ├── test_input.py                # Scene construction & input validation tests
-│   ├── test_encoding.py             # Mathematical PE invariants & edge-case tests
-│   ├── test_spatial.py              # Distance, directional sector, and ranking tests
-│   ├── test_trajectory.py           # Waypoint geometry & BEV PE tests
-│   └── test_collision.py            # Boundary collision, all 8 scenarios, & C-vs-Python parity
+├── app.py                           # Streamlit dashboard ("SpaceDrive 2.0 — Visual Perception & Scene Analysis")
+├── main.py                          # CLI entry (--demo, --tests, --all, --image, --video, interactive)
+├── config.py                        # Shared v1 constants + Week 1 model/video/output configuration
 ├── requirements.txt
-├── LICENSE
-├── MIGRATION_NOTES.md               # Complete C-to-Python symbol map & validation report
-└── README.md
+│
+├── perception/                      # Week 1 Computer Vision Modules
+│   ├── image_input.py               # JPG/JPEG/PNG validation & EXIF-aware loading
+│   ├── object_detection.py          # Pretrained YOLO11n detection + class/confidence filtering
+│   ├── depth_estimation.py          # Depth Anything V2 Small (explicitly relative depth)
+│   ├── road_segmentation.py         # SegFormer-B0 Cityscapes + in-road CV lane-marking filter
+│   ├── object_tracking.py           # Ultralytics ByteTrack sequential video tracker
+│   └── video_processing.py          # Streaming OpenCV frame loop + annotated MP4/JSON writer
+│
+├── utils/                           # Hardware, Visualization & Export Utilities
+│   ├── hardware.py                  # nvidia-smi + PyTorch CUDA/VRAM/RAM telemetry & cache clearing
+│   ├── visualization.py             # Bounding boxes, tracking labels, colormaps, overlays
+│   └── export.py                    # Canonical JSON schema & organized output saving
+│
+├── input/                           # Preserved v1.0 scene dataclasses & interactive CLI input
+├── spatial/                         # Preserved v1.0 3D Positional Encoding & spatial reasoning
+├── planning/                        # Preserved v1.0 trajectory generation, collision & scoring
+├── examples/                        # Preserved v1.0 8 benchmark scenarios
+├── tests/                           # 50 automated pytest tests (31 v1 regression + 19 Week 1 perception)
+├── outputs/                         # Organized images/, depth/, videos/, and json/ artifacts
+└── docs/
+    ├── ARCHITECTURE_AUDIT.md        # Phase 1 hardware & project audit
+    └── WEEK_1_IMPLEMENTATION_REPORT.md
 ```
 
 ---
 
-## Benchmark Scenarios
+## 4. Hardware & Software Requirements
 
-All 8 scenarios from `python main.py --all`:
+### Hardware (Tested Configuration)
+- **GPU:** NVIDIA GeForce RTX 3050 Laptop GPU (`6 GB VRAM`) — CUDA inference uses ~60–303 MB peak allocated VRAM sequentially (CPU fallback supported automatically).
+- **RAM:** 16 GB recommended (tested cleanly on ~12 GB physical RAM using frame-by-frame video streaming and on-demand model unloading).
+- **Disk Space:** ~5 GB free for CUDA PyTorch + `.venv` + cached pretrained weights.
 
-| # | Scenario | Obstacles | Safe Paths | Selected Trajectory | Score / Action |
-| :---: | :--- | :--- | :---: | :--- | :--- |
-| **1** | **Empty Road** | None | `5 / 5` | **Path 1 — Straight** | `56.800` (`inf` clearance) |
-| **2** | **Vehicle Directly Ahead** | Car at `(5.0, 0.0, 0.0)`, $r=2.25$ | `0 / 5` | **Emergency Stop (`-1`)** | All paths blocked |
-| **3** | **Obstacle on the Left** | Cone at `(4.0, 2.0, 0.0)`, $r=0.3$ | `3 / 5` | **Path 1 — Straight** | `2.800` (`2.00 m` clearance) |
-| **4** | **Obstacle on the Right** | Barrier at `(4.0, -2.0, 0.0)`, $r=1.0$ | `2 / 5` | **Path 2 — Slight Left** | `-31.563` (`3.21 m` clearance) |
-| **5** | **Multiple Surrounding Obstacles** | Car + Truck + Cone blocking corridors | `0 / 5` | **Emergency Stop (`-1`)** | All paths blocked |
-| **6** | **Pedestrian Crossing Path** | Pedestrians at `(4.0, 0.3)` & `(6.0, -0.2)` | `3 / 5` | **Path 4 — Slight Right** | `-36.377` (`1.60 m` clearance) |
-| **7** | **All Candidate Paths Blocked** | 7 Cars spanning road width | `0 / 5` | **Emergency Stop (`-1`)** | All paths blocked |
-| **8** | **Different Z Coordinates** | Overpass `Z=+5.0`, Sunken Cone `Z=-2.0` | `5 / 5` | **Path 1 — Straight** | `2.985` (`2.06 m` clearance) |
+### Software
+- Windows 11 / Linux
+- **Python 3.12** (recommended `.venv` for CUDA PyTorch wheel compatibility; Python 3.11+ supported)
+- **NVIDIA Driver** supporting CUDA 12.6+ (tested with Driver `591.86` / CUDA `13.1`)
 
 ---
 
-## Sample Terminal Output
+## 5. Environment Setup & Installation
 
-Output from `python main.py --demo`:
-
-```text
-[2] SPATIAL ANALYSIS
-    (Rule-based directional classification from (ΔX,ΔY,ΔZ))
-    Coordinate convention: +X=forward, -X=backward, +Y=left, -Y=right
-
-  Rank  Object           Dist(m)        ΔX        ΔY        ΔZ  Direction       Safety  PE(first 4 vals)
-  ----  --------------   -------    ------    ------    ------  --------------  ------  ----
-  1     Pedestrian          4.12      4.00     -1.00      0.00  Ahead           ⚠ NEAR  [-0.757 -0.654 +0.954 +0.301]
-  2     Car                 5.00      5.00      0.00      0.00  Ahead           ⚠ NEAR  [-0.959 +0.284 +1.000 -0.010]
-  3     Traffic Cone        5.41      3.00      4.50      0.00  Ahead-Left      ⚠ NEAR  [+0.141 -0.990 +0.813 +0.583]
-  4     Truck               8.14     -8.00      1.50      0.00  Behind          OK      [-0.989 -0.146 -0.574 -0.819]
-
-  Objects in safety zone (< 8.0 m): 3
-  Closest object: Pedestrian at 4.12 m (Ahead)
-
-[5] COLLISION ANALYSIS
-    Threshold = ego_radius + obj_radius + 0.1 m margin
-    Segment-level checks performed between every pair of consecutive waypoints.
-
-  Path      Label             Status          Min Clear.  Score
-  --------  ----------------  --------------  ----------  -----
-  Path 1    Straight          COLLISION RISK      1.00 m  N/A
-  Path 2    Slight Left       SAFE                1.65 m  -36.235  ← SELECTED
-  Path 3    Strong Left       SAFE                1.97 m  -73.608
-  Path 4    Slight Right      COLLISION RISK      0.40 m  N/A
-  Path 5    Strong Right      SAFE                1.47 m  -75.082
-
-[6] RECOMMENDED TRAJECTORY
-  Selected Path: Path 2 — Slight Left
-  Status        : SAFE
-  Score         : -36.235
-  Min Clearance : 1.65 m
-  Total Length  : 16.95 m
+### 1. Create Virtual Environment (Python 3.12)
+```powershell
+cd SpaceDrive-Py
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
 ```
 
----
+### 2. Install CUDA-Enabled PyTorch
+```powershell
+.\.venv\Scripts\python.exe -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cu126
+```
+*(CPU-only fallback: omit `--index-url` if no NVIDIA GPU is available.)*
 
-## Testing & Verification
-
-Run the automated `pytest` suite:
-
-```bash
-python -m pytest -v
+### 3. Install Perception, Dashboard & Test Dependencies
+```powershell
+.\.venv\Scripts\python.exe -m pip install ultralytics lap opencv-python transformers streamlit psutil pytest
 ```
 
-- **31/31 tests pass** (`test_input.py`, `test_encoding.py`, `test_spatial.py`, `test_trajectory.py`, `test_collision.py`).
-- Includes direct **C-vs-Python numerical parity** verification (`test_c_vs_python_full_parity`) confirming 0 algorithmic discrepancies across all 1,086 lines of output against `SpaceDrive-C`.
-- Detailed symbol mappings and edge-case notes are documented in [MIGRATION_NOTES.md](MIGRATION_NOTES.md).
+### 4. Model Downloads
+Pretrained weights download automatically on first inference (requires internet on first run, cached locally thereafter):
+- `yolo11n.pt` (~5.4 MB via Ultralytics)
+- `depth-anything/Depth-Anything-V2-Small-hf` (~99 MB via HuggingFace Hub)
+- `nvidia/segformer-b0-finetuned-cityscapes-1024-1024` (~15 MB via HuggingFace Hub)
 
 ---
 
-## Current Limitations
+## 6. Launching the Streamlit Dashboard
 
-1. **Manual 3D Input**: Coordinates are entered manually or via scenario builders (no camera, LiDAR, or UniDepthV2 perception).
-2. **Static Scene Snapshot**: No temporal rollout or dynamic velocity prediction across time steps.
-3. **Planar Waypoint Generation**: Paths keep $Z = \text{ego.z}$ constant (while 3D distance checks still account for vertical obstacle separation).
-4. **Heuristic Scoring Only**: Deterministic weighted scoring substitutes for a trained neural PE decoder.
-5. **Spherical Collision Proxy**: Clearances use `ego_radius + obj_radius + margin` rather than full oriented bounding-box intersections.
+```powershell
+.\.venv\Scripts\streamlit.exe run app.py
+```
+
+The browser opens **SpaceDrive 2.0 — Visual Perception & Scene Analysis** with five navigation sections:
+- **Home / Overview**: Project summary, live GPU/VRAM/RAM telemetry, and model residency indicators.
+- **Image Analysis**: Upload photographs, tune confidence/classes, inspect boxes, side-by-side relative depth, road/lane overlays, and download PNGs + JSON.
+- **Video Analysis**: Stream `.mp4`/`.avi` clips frame-by-frame with configurable stride/max frames, view ByteTrack IDs live, and download processed `.mp4` + `.json`.
+- **Scene Analysis**: Inspect structured detection tables, depth & road metadata, and canonical JSON payloads.
+- **System Information**: Live GPU/CPU telemetry, inference latencies, and a **Release GPU Memory & Unload All Models** control.
 
 ---
 
-## License & Attribution
+## 7. How to Use Image & Video Pipelines (Dashboard or CLI)
+
+### Via CLI (`main.py`)
+```powershell
+# Run full Week 1 perception on an image and save annotated PNGs + depth + JSON to outputs/
+.\.venv\Scripts\python.exe main.py --image path\to\road.jpg --conf 0.35
+
+# Run sequential ByteTrack tracking on a short video
+.\.venv\Scripts\python.exe main.py --video path\to\traffic.mp4 --stride 2 --max-frames 120
+
+# Legacy SpaceDrive v1.0 modes (100% preserved)
+.\.venv\Scripts\python.exe main.py --demo
+.\.venv\Scripts\python.exe main.py --tests
+.\.venv\Scripts\python.exe main.py --all
+.\.venv\Scripts\python.exe main.py
+```
+
+### Interpreting Detection Results
+Each detected object contains:
+- `object_id`: 1-based per-frame index.
+- `class`: Road class (`car`, `truck`, `bus`, `motorcycle`, `bicycle`, `person`, `traffic light`, `stop sign`).
+- `confidence`: Model certainty in `[0, 1]` filtered by your confidence threshold.
+- `bbox`: Pixel coordinates `[x1, y1, x2, y2]` (top-left to bottom-right).
+- `tracking_id`: Persistent integer ID across video frames (`null` for single images or unassociated detections).
+
+### Interpreting Depth Maps (Important Research Distinction)
+- Depth maps produced by **Depth Anything V2 Small** use an **INFERNO** colormap where **bright yellow/orange = closer** and **dark purple/black = farther**.
+- This output is **affine-invariant relative inverse depth** (`depth.type = "relative"`, `depth.is_metric = false`, normalized `[0, 1]`). **It is NOT calibrated distance in meters.** Never treat relative values as metric depth.
+
+### Interpreting Road & Lane Analysis
+- **Green translucent region**: Drivable asphalt predicted by **SegFormer-B0** (Cityscapes road class).
+- **Bright yellow/cyan segments**: Painted lane markings detected inside the drivable region by the CV lane filter.
+- On unmarked/cobblestone streets, `road_detected` can be `True` while `lane_markings_detected` is honestly reported as `False`.
+
+---
+
+## 8. Testing & Verification
+
+Run the complete automated test suite (existing v1.0 regression + Week 1 perception + Streamlit AppTest):
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -v
+```
+
+Latest verified run: **50 passed in 18.14s** (`0` failures). See [docs/WEEK_1_IMPLEMENTATION_REPORT.md](docs/WEEK_1_IMPLEMENTATION_REPORT.md) for measured RTX 3050 GPU benchmarks and test details.
+
+---
+
+## 9. Known Limitations & Troubleshooting
+
+### Limitations (Week 1 Scope)
+- **No 3D Metric Projection Yet**: Bounding boxes and relative depth are not yet projected into metric `(X, Y, Z)` ego coordinates or fed into the trajectory planner (scheduled for Week 2).
+- **COCO Traffic Sign Coverage**: Standard YOLO11n detects `traffic light` and `stop sign`, not full speed-limit/warning sign taxonomies.
+- **No VLM / Decoder Training**: No Qwen2.5-VL or LoRA weights are used.
+
+### Troubleshooting
+- **Models fail to download (`HF Hub` / Ultralytics)**: Ensure active internet on first run, or pre-cache weights locally; `.env` / `HF_TOKEN` is optional for faster HuggingFace downloads.
+- **Low system RAM warning / slow model switching**: Visit **System Information** in the Streamlit sidebar and click **Release GPU Memory & Unload All Models** between large tasks.
+- **CUDA not detected**: Verify `nvidia-smi` succeeds and install PyTorch with `--index-url https://download.pytorch.org/whl/cu126` inside `.venv` rather than global CPU Python.
+- **ByteTrack `No module named 'lap'`**: Re-run `pip install lap>=0.5.12` inside `.venv`.
+
+---
+
+## 10. License & Attribution
 
 - Released under the [MIT License](LICENSE).
 - Research inspiration: **Li et al.**, *"SpaceDrive: Infusing Spatial Awareness into VLM-based Autonomous Driving"*, **CVPR 2026**.
 
-> **Safety Disclaimer:** SpaceDrive-Py is an educational and research simulation only. It does **not** guarantee real-world driving safety and must not be used to control an actual vehicle.
+> **Safety Disclaimer:** SpaceDrive 2.0 is a research and educational prototype. It does **not** guarantee real-world driving safety and must never control an actual vehicle.
