@@ -1,0 +1,25 @@
+Place the extracted official nuScenes dataset here.
+
+Recommended for development (`v1.0-mini`):
+  data/nuscenes/
+    ├── maps/
+    ├── samples/
+    │   └── CAM_FRONT/
+    ├── sweeps/
+    └── v1.0-mini/
+        ├── attribute.json
+        ├── calibrated_sensor.json
+        ├── category.json
+        ├── ego_pose.json
+        ├── instance.json
+        ├── log.json
+        ├── map.json
+        ├── sample.json
+        ├── sample_annotation.json
+        ├── sample_data.json
+        ├── scene.json
+        ├── sensor.json
+        └── visibility.json
+
+Official download page (registration & terms acceptance required):
+  https://www.nuscenes.org/nuscenes

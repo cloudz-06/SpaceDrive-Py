@@ -16,3 +16,13 @@ transformers>=4.44.0
 
 # Interactive Research Dashboard
 streamlit>=1.38.0
+
+# Real-World Autonomous Driving Dataset Support (nuScenes CAM_FRONT Gallery)
+nuscenes-devkit>=1.1.11
+pyquaternion>=0.9.5
+scikit-learn>=1.4.0
+Shapely>=2.0.3
+fire>=0.5.0
+descartes>=1.1.0
+cachetools>=5.3.0
+pycocotools>=2.0.1

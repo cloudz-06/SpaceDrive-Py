@@ -19,6 +19,15 @@ from .image_input import (
     load_image_from_path,
     validate_image_extension,
 )
+from .image_pipeline import ImagePerceptionResult, process_image
+from .nuscenes_gallery import (
+    NuScenesGalleryEntry,
+    NuScenesGalleryStatus,
+    check_nuscenes_availability,
+    clear_gallery_cache,
+    load_nuscenes_entry_full_image,
+    load_nuscenes_gallery,
+)
 from .object_detection import DetectionResult, ObjectDetector
 from .object_tracking import ByteTrackObjectTracker, TrackingFrameResult
 from .road_segmentation import RoadLaneAnalyzer, RoadSegmentationResult
@@ -34,6 +43,14 @@ __all__ = [
     "ImageInputError",
     "ImageMetadata",
     "ImageLoadResult",
+    "ImagePerceptionResult",
+    "process_image",
+    "NuScenesGalleryEntry",
+    "NuScenesGalleryStatus",
+    "check_nuscenes_availability",
+    "clear_gallery_cache",
+    "load_nuscenes_gallery",
+    "load_nuscenes_entry_full_image",
     "validate_image_extension",
     "load_image_from_path",
     "load_image_from_bytes",

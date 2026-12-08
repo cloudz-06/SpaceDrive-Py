@@ -116,3 +116,18 @@ CITYSCAPES_SIDEWALK_CLASS_ID: int = 1
 # Object Tracking (Ultralytics ByteTrack)
 BYTETRACK_CONFIG: str = "bytetrack.yaml"
 
+# ------------------------------------------------------------------ #
+#  nuScenes Real-World Dataset Gallery Configuration                 #
+# ------------------------------------------------------------------ #
+
+import os
+
+NUSCENES_DATA_ROOT: Path = Path(
+    os.environ.get("SPACEDRIVE_NUSCENES_ROOT", str(PROJECT_ROOT / "data" / "nuscenes"))
+)
+NUSCENES_VERSION: str = os.environ.get("SPACEDRIVE_NUSCENES_VERSION", "v1.0-mini")
+NUSCENES_CAMERA: str = "CAM_FRONT"
+NUSCENES_GALLERY_MAX_IMAGES: int = 25
+NUSCENES_THUMBNAIL_SIZE: tuple[int, int] = (320, 180)
+NUSCENES_OFFICIAL_URL: str = "https://www.nuscenes.org/nuscenes"
+

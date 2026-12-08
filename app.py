@@ -1,13 +1,16 @@
 """
 app.py — SpaceDrive 2.0 Streamlit Dashboard
 
-Visual Perception & Scene Analysis Platform (Week 1: Real-World Perception).
+Visual Perception & Scene Analysis Platform (Week 1: Real-World Perception +
+Real-World nuScenes CAM_FRONT Image Gallery).
+
 Launch with: streamlit run app.py
 """
 
+import json
 from pathlib import Path
 import tempfile
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence
 
 import cv2
 import numpy as np
@@ -21,25 +24,31 @@ from config import (
     MAX_VIDEO_DURATION_SEC,
     MAX_VIDEO_FILE_MB,
     MAX_VIDEO_PROCESS_FRAMES,
+    NUSCENES_CAMERA,
+    NUSCENES_DATA_ROOT,
+    NUSCENES_GALLERY_MAX_IMAGES,
+    NUSCENES_OFFICIAL_URL,
+    NUSCENES_VERSION,
     ROAD_SCENE_CLASSES,
     ROAD_SEG_MODEL_ID,
     YOLO_MODEL_NAME,
 )
 from perception.depth_estimation import MonocularDepthEstimator
-from perception.image_input import ImageInputError, load_image_from_bytes
+from perception.image_input import ImageInputError, ImageLoadResult, load_image_from_bytes
+from perception.image_pipeline import ImagePerceptionResult, process_image
+from perception.nuscenes_gallery import (
+    NuScenesGalleryEntry,
+    NuScenesGalleryStatus,
+    check_nuscenes_availability,
+    clear_gallery_cache,
+    load_nuscenes_entry_full_image,
+    load_nuscenes_gallery,
+)
 from perception.object_detection import ObjectDetector
 from perception.object_tracking import ByteTrackObjectTracker
 from perception.road_segmentation import RoadLaneAnalyzer
 from perception.video_processing import VideoInputError, inspect_video, process_video
-from utils.export import (
-    build_frame_record,
-    ensure_output_directories,
-    export_json_record,
-    save_depth_outputs,
-    save_processed_image,
-)
 from utils.hardware import get_hardware_snapshot, release_gpu_memory
-from utils.visualization import create_side_by_side, draw_detections
 
 
 class PerceptionRegistry:
@@ -81,6 +90,20 @@ def get_model_registry(prefer_gpu: bool = True) -> PerceptionRegistry:
     return PerceptionRegistry(prefer_gpu=prefer_gpu)
 
 
+@st.cache_data(show_spinner=False)
+def get_cached_nuscenes_gallery(
+    dataroot: str, version: str, max_images: int = NUSCENES_GALLERY_MAX_IMAGES
+) -> NuScenesGalleryStatus:
+    """Caches nuScenes gallery metadata and thumbnails across Streamlit interactions."""
+    return load_nuscenes_gallery(
+        dataroot=dataroot,
+        version=version,
+        camera=NUSCENES_CAMERA,
+        max_images=max_images,
+        use_cache=True,
+    )
+
+
 def _apply_dark_theme_css() -> None:
     """Injects crisp dark-mode automotive research styling."""
     st.markdown(
@@ -100,6 +123,20 @@ def _apply_dark_theme_css() -> None:
             border-radius: 10px;
             padding: 16px 18px;
             margin-bottom: 12px;
+        }
+        .sd-gallery-card {
+            background: #131b2b;
+            border: 1px solid #24324a;
+            border-radius: 8px;
+            padding: 10px;
+            margin-bottom: 8px;
+        }
+        .sd-gallery-card-selected {
+            background: #132238;
+            border: 2px solid #38bdf8;
+            border-radius: 8px;
+            padding: 9px;
+            margin-bottom: 8px;
         }
         .sd-title {
             font-size: 1.85rem;
@@ -122,6 +159,7 @@ def _apply_dark_theme_css() -> None:
             color: #38bdf8;
             border: 1px solid #334155;
             margin-right: 6px;
+            margin-bottom: 4px;
         }
         </style>
         """,
@@ -140,13 +178,180 @@ def _encode_png_bytes(img_bgr: np.ndarray) -> bytes:
     return bytes(buf)
 
 
+def _run_shared_image_pipeline(
+    registry: PerceptionRegistry,
+    loaded_image: ImageLoadResult,
+    conf_threshold: float,
+    selected_classes: Sequence[str],
+    enable_depth: bool,
+    enable_road: bool,
+    source_metadata: Dict[str, Any],
+    result_state_key: str,
+) -> ImagePerceptionResult:
+    """
+    Single shared execution bridge calling `process_image(...)` for both
+    User-Uploaded Images and nuScenes Real-World Gallery Images.
+    """
+    with st.spinner("Running SpaceDrive 2.0 perception pipeline..."):
+        res = process_image(
+            image=loaded_image,
+            detector=registry.detector,
+            depth_estimator=registry.depth_estimator if enable_depth else None,
+            road_analyzer=registry.road_analyzer if enable_road else None,
+            conf_threshold=conf_threshold,
+            allowed_classes=list(selected_classes) if selected_classes else None,
+            enable_depth=enable_depth,
+            enable_road=enable_road,
+            save_outputs=True,
+            source_metadata=source_metadata,
+        )
+
+    st.session_state["last_timings"] = res.timings_ms
+    st.session_state["last_scene_record"] = res.record
+    st.session_state[result_state_key] = res
+    return res
+
+
+def _render_image_perception_results(res: ImagePerceptionResult) -> None:
+    """
+    Unified result visualizer shared by uploaded photographs and nuScenes gallery selections.
+    """
+    det_res = res.detection_result
+    depth_res = res.depth_result
+    road_res = res.road_result
+
+    # Clearly identify input origin
+    if res.input_source == "nuscenes_dataset":
+        dmeta = res.source_metadata or {}
+        st.success(
+            f"Input Source: **nuScenes Real-World Dataset** | Camera: `{dmeta.get('camera', NUSCENES_CAMERA)}` | "
+            f"Scene: `{dmeta.get('scene_name', 'N/A')}` | Sample Token: `{dmeta.get('sample_token', 'N/A')[:12]}...`"
+        )
+    else:
+        st.info(f"Input Source: **User-Uploaded Image** (`{res.image_result.metadata.filename}`)")
+
+    # Key summary metrics
+    m1, m2, m3, m4, m5 = st.columns(5)
+    m1.metric("Detected Objects", det_res.count)
+    m2.metric("Device", det_res.device_used.upper())
+    total_ms = sum(res.timings_ms.values())
+    m3.metric("Total Latency", f"{total_ms:.1f} ms")
+    m4.metric(
+        "Depth Output",
+        "Relative [0,1]" if (depth_res and depth_res.available) else "Unavailable/Skipped",
+    )
+    m5.metric(
+        "Drivable Road",
+        f"{road_res.road_coverage_pct:.1f}%" if (road_res and road_res.available) else "Skipped",
+    )
+
+    # Expandable nuScenes Dataset Metadata when source is nuScenes
+    if res.input_source == "nuscenes_dataset" and res.source_metadata:
+        dmeta = res.source_metadata
+        with st.expander("nuScenes Dataset Metadata", expanded=True):
+            mc1, mc2, mc3 = st.columns(3)
+            mc1.write(f"**Dataset:** {dmeta.get('dataset', 'nuScenes')} (`{dmeta.get('dataset_version', NUSCENES_VERSION)}`)")
+            mc1.write(f"**Camera:** `{dmeta.get('camera', 'CAM_FRONT')}`")
+            mc2.write(f"**Scene:** `{dmeta.get('scene_name', 'N/A')}`")
+            mc2.write(f"**Scene Token:** `{dmeta.get('scene_token', 'N/A')}`")
+            mc3.write(f"**Sample Token:** `{dmeta.get('sample_token', 'N/A')}`")
+            mc3.write(f"**Timestamp:** `{dmeta.get('timestamp', 'N/A')}` ({dmeta.get('timestamp_formatted', '')})")
+            if dmeta.get("scene_description"):
+                st.caption(f"**Scene Description:** {dmeta['scene_description']}")
+
+    # Side-by-side Original vs Detections
+    col_a, col_b = st.columns(2)
+    col_a.subheader("Original Real-World Image")
+    col_a.image(res.image_result.image_rgb, use_container_width=True)
+
+    col_b.subheader(f"Object Detections ({det_res.count} objects)")
+    col_b.image(_bgr_to_rgb(res.annotated_bgr), use_container_width=True)
+
+    # Detection labels & confidence table
+    if det_res.detections:
+        st.subheader("Detection Labels & Confidence Scores")
+        st.dataframe(det_res.detections, use_container_width=True)
+    else:
+        st.write("No objects detected above the configured confidence threshold.")
+
+    # Depth Map Visualization
+    if depth_res is not None:
+        st.subheader("Monocular Depth Estimation (Relative Scale — NOT Metric)")
+        if depth_res.available and res.side_by_side_depth_bgr is not None:
+            st.warning(
+                "Research Integrity Notice: Depth Anything V2 predicts relative inverse depth normalized to [0, 1]. "
+                "It is NOT calibrated metric distance in meters."
+            )
+            st.image(
+                _bgr_to_rgb(res.side_by_side_depth_bgr),
+                caption=f"Original (Left) vs Relative Depth Heatmap (Right) | {depth_res.inference_time_ms:.1f} ms ({depth_res.device_used})",
+                use_container_width=True,
+            )
+        elif depth_res.error:
+            st.error(f"Depth estimation unavailable: {depth_res.error}")
+
+    # Road Segmentation & Lane Detection
+    if road_res is not None:
+        st.subheader("Road Segmentation & Lane Analysis")
+        if road_res.available and road_res.overlay_bgr is not None:
+            st.info(road_res.note)
+            r_col1, r_col2 = st.columns([1.4, 1.0])
+            r_col1.image(
+                _bgr_to_rgb(road_res.overlay_bgr),
+                caption=(
+                    f"Green = SegFormer Drivable Road | Cyan/Yellow = In-Road Detected Lane Markings "
+                    f"| {road_res.inference_time_ms:.1f} ms"
+                ),
+                use_container_width=True,
+            )
+            r_col2.json(road_res.metadata_dict())
+        elif road_res.error:
+            st.error(f"Road segmentation unavailable: {road_res.error}")
+
+    # Timing breakdown & Download Controls
+    st.subheader("Downloads & Saved Outputs")
+    dl1, dl2, dl3, dl4 = st.columns(4)
+    dl1.download_button(
+        "Download Detections (PNG)",
+        data=_encode_png_bytes(res.annotated_bgr),
+        file_name="detections.png",
+        mime="image/png",
+        use_container_width=True,
+    )
+    if depth_res and depth_res.available and depth_res.depth_colormap_bgr is not None:
+        dl2.download_button(
+            "Download Depth Map (PNG)",
+            data=_encode_png_bytes(depth_res.depth_colormap_bgr),
+            file_name="relative_depth.png",
+            mime="image/png",
+            use_container_width=True,
+        )
+    if road_res and road_res.available and road_res.overlay_bgr is not None:
+        dl3.download_button(
+            "Download Road Overlay (PNG)",
+            data=_encode_png_bytes(road_res.overlay_bgr),
+            file_name="road_lanes.png",
+            mime="image/png",
+            use_container_width=True,
+        )
+    dl4.download_button(
+        "Download Scene JSON",
+        data=json.dumps(res.record, indent=2),
+        file_name="scene_perception.json",
+        mime="application/json",
+        use_container_width=True,
+    )
+    if res.json_path and res.img_out_path:
+        st.caption(f"Saved automatically to `{res.json_path}` and `{res.img_out_path}`.")
+
+
 def _render_home_page(registry: PerceptionRegistry) -> None:
     st.markdown(
         '<div class="sd-title">SpaceDrive 2.0 — Visual Perception & Scene Analysis</div>',
         unsafe_allow_html=True,
     )
     st.markdown(
-        '<div class="sd-subtitle">Week 1 Real-World Computer Vision Pipeline '
+        '<div class="sd-subtitle">Real-World Computer Vision Pipeline '
         '(Inspired by SpaceDrive, CVPR 2026)</div>',
         unsafe_allow_html=True,
     )
@@ -154,7 +359,8 @@ def _render_home_page(registry: PerceptionRegistry) -> None:
         '<span class="sd-badge">YOLO11n Detection</span>'
         '<span class="sd-badge">Depth Anything V2 (Relative)</span>'
         '<span class="sd-badge">SegFormer-B0 + In-Road Lanes</span>'
-        '<span class="sd-badge">ByteTrack Video Tracking</span>',
+        '<span class="sd-badge">ByteTrack Video Tracking</span>'
+        '<span class="sd-badge">nuScenes CAM_FRONT Gallery</span>',
         unsafe_allow_html=True,
     )
     st.write("")
@@ -166,24 +372,55 @@ def _render_home_page(registry: PerceptionRegistry) -> None:
     col3.metric("VRAM Free / Total", f"{hw.vram_free_mb:.0f} / {hw.vram_total_mb:.0f} MB")
     col4.metric("System RAM Free", f"{hw.ram_available_gb:.1f} / {hw.ram_total_gb:.1f} GB")
 
+    st.subheader("Three Supported Input Modes")
+    ic1, ic2, ic3 = st.columns(3)
+    with ic1:
+        st.markdown(
+            """
+            <div class="sd-card">
+            <h4>1. Upload an Image</h4>
+            <p>Upload any JPG, JPEG, or PNG street photograph to run YOLO11n detection,
+            relative depth estimation, road segmentation, and lane analysis.</p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+    with ic2:
+        st.markdown(
+            """
+            <div class="sd-card">
+            <h4>2. Upload a Video</h4>
+            <p>Upload MP4, AVI, MOV, or MKV road clips for memory-safe sequential processing
+            with persistent ByteTrack object tracking IDs and MP4/JSON export.</p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+    with ic3:
+        nus_ok, nus_msg = check_nuscenes_availability(NUSCENES_DATA_ROOT, NUSCENES_VERSION)
+        status_badge = "Ready" if nus_ok else "Setup Needed"
+        st.markdown(
+            f"""
+            <div class="sd-card">
+            <h4>3. nuScenes Gallery ({status_badge})</h4>
+            <p>Browse up to 25 real-world <code>CAM_FRONT</code> driving frames from the official
+            nuScenes dataset (<code>{NUSCENES_VERSION}</code>) and analyze via the same pipeline.</p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
     c_left, c_right = st.columns([1.15, 1.0])
     with c_left:
         st.markdown(
             """
             <div class="sd-card">
-            <h4>Project Overview</h4>
+            <h4>Unified Perception Architecture</h4>
             <p>
-            SpaceDrive 2.0 upgrades the SpaceDrive-Py spatial planning prototype from manual CLI coordinates
-            to real-world visual perception. Upload road photographs or short driving videos to run
-            pretrained object detection, monocular relative depth estimation, drivable road and lane analysis,
-            and persistent multi-object tracking — exporting structured JSON ready for Week 2 3D projection.
+            Both user-uploaded photographs and real-world nuScenes <code>CAM_FRONT</code> gallery frames
+            pass through a single shared <code>process_image()</code> entry point — ensuring identical
+            detections, depth visualization, road/lane overlays, and canonical JSON exports with origin metadata.
             </p>
-            <ul>
-              <li><b>Image Analysis:</b> JPG/JPEG/PNG detection, relative depth heatmaps, road + lane overlay.</li>
-              <li><b>Video Analysis:</b> Memory-safe sequential OpenCV frame streaming with ByteTrack IDs.</li>
-              <li><b>Scene Analysis:</b> Bounding boxes, class breakdowns, relative depth stats, JSON export.</li>
-              <li><b>Preserved Core:</b> Original SpaceDrive-Py 3D PE & trajectory modules remain intact.</li>
-            </ul>
             </div>
             """,
             unsafe_allow_html=True,
@@ -193,17 +430,13 @@ def _render_home_page(registry: PerceptionRegistry) -> None:
         st.markdown(
             f"""
             <div class="sd-card">
-            <h4>Perception Model Stack & Hardware Compatibility</h4>
+            <h4>Perception Model Stack</h4>
             <ul>
               <li><b>Detector:</b> <code>{YOLO_MODEL_NAME}</code> (Loaded: {registry.detector.is_loaded})</li>
               <li><b>Depth Estimator:</b> <code>{DEPTH_MODEL_ID}</code> (Relative Depth, Loaded: {registry.depth_estimator.is_loaded})</li>
               <li><b>Road Segmentation:</b> <code>{ROAD_SEG_MODEL_ID}</code> (Loaded: {registry.road_analyzer.is_loaded})</li>
               <li><b>Video Tracker:</b> Ultralytics <code>ByteTrack</code> (Loaded: {registry.tracker.is_loaded})</li>
             </ul>
-            <p style="color:#94a3b8; font-size:0.86rem;">
-            Research note: Depth Anything V2 outputs affine-invariant <b>relative depth</b> (not metric distance in meters).
-            Road segmentation (Cityscapes) and in-road lane-marking detection are evaluated separately.
-            </p>
             </div>
             """,
             unsafe_allow_html=True,
@@ -211,7 +444,7 @@ def _render_home_page(registry: PerceptionRegistry) -> None:
 
 
 def _render_image_page(registry: PerceptionRegistry) -> None:
-    st.header("Image Perception Pipeline")
+    st.header("1. Upload an Image — Road Photograph Analysis")
     uploaded = st.file_uploader(
         "Upload a road scene photograph (JPG, JPEG, PNG)",
         type=["jpg", "jpeg", "png"],
@@ -244,178 +477,190 @@ def _render_image_page(registry: PerceptionRegistry) -> None:
         f"Size: `{loaded.metadata.file_size_bytes / 1024:.1f} KB`"
     )
 
-    run_btn = st.button("Run Image Perception", type="primary", use_container_width=True)
-    if run_btn:
-        dirs = ensure_output_directories()
-        stem = Path(loaded.metadata.filename).stem
-        timings: Dict[str, float] = {}
-
-        with st.spinner("Running object detection..."):
-            det_res = registry.detector.detect(
-                loaded.image_bgr,
-                conf_threshold=conf,
-                allowed_classes=selected_classes if selected_classes else None,
-            )
-        timings["detection_ms"] = det_res.inference_time_ms
-        annotated_bgr = draw_detections(loaded.image_bgr, det_res.detections, show_tracking_id=False)
-        img_out_path = save_processed_image(annotated_bgr, dirs["images"] / f"{stem}_detections.png")
-
-        depth_res = None
-        side_by_side_bgr = None
-        depth_paths = {}
-        if enable_depth:
-            with st.spinner("Estimating relative monocular depth..."):
-                depth_res = registry.depth_estimator.estimate_depth(loaded.image_bgr)
-            timings["depth_ms"] = depth_res.inference_time_ms
-            if depth_res.available and depth_res.depth_normalized is not None:
-                for det in det_res.detections:
-                    det["relative_depth"] = registry.depth_estimator.extract_bbox_relative_depth(
-                        depth_res.depth_normalized, det["bbox"]
-                    )
-                if depth_res.depth_colormap_bgr is not None:
-                    side_by_side_bgr = create_side_by_side(loaded.image_bgr, depth_res.depth_colormap_bgr)
-                    depth_paths = save_depth_outputs(
-                        depth_res.depth_colormap_bgr,
-                        depth_res.depth_normalized,
-                        dirs["depth"],
-                        stem,
-                    )
-
-        road_res = None
-        road_out_path = None
-        if enable_road:
-            with st.spinner("Segmenting drivable road & analyzing lane markings..."):
-                road_res = registry.road_analyzer.analyze(loaded.image_bgr)
-            timings["road_ms"] = road_res.inference_time_ms
-            if road_res.available and road_res.overlay_bgr is not None:
-                road_out_path = save_processed_image(road_res.overlay_bgr, dirs["images"] / f"{stem}_road_lanes.png")
-
-        record = build_frame_record(
-            frame_id=0,
-            image_width=loaded.metadata.width,
-            image_height=loaded.metadata.height,
-            detections=det_res.detections,
-            depth_info=depth_res.metadata_dict() if depth_res else {"available": False, "type": "skipped"},
-            road_info=road_res.metadata_dict() if road_res else {"available": False},
-            source_name=loaded.metadata.filename,
-        )
-        # Preserve per-box relative depth if extracted
-        for rec_det, src_det in zip(record["detections"], det_res.detections):
-            if "relative_depth" in src_det:
-                rec_det["relative_depth"] = src_det["relative_depth"]
-
-        json_path = export_json_record(record, dirs["json"] / f"{stem}_perception.json")
-
-        st.session_state["last_timings"] = timings
-        st.session_state["last_scene_record"] = record
-        st.session_state["last_image_bundle"] = {
-            "orig_rgb": loaded.image_rgb,
-            "annotated_bgr": annotated_bgr,
-            "det_res": det_res,
-            "depth_res": depth_res,
-            "side_by_side_bgr": side_by_side_bgr,
-            "road_res": road_res,
-            "record": record,
-            "img_out_path": str(img_out_path),
-            "road_out_path": str(road_out_path) if road_out_path else None,
-            "depth_vis_path": str(depth_paths.get("visualization", "")) if depth_paths else None,
-            "json_path": str(json_path),
-        }
-
-    bundle = st.session_state.get("last_image_bundle")
-    if bundle is not None:
-        det_res = bundle["det_res"]
-        m1, m2, m3, m4 = st.columns(4)
-        m1.metric("Detected Objects", det_res.count)
-        m2.metric("Detection Latency", f"{det_res.inference_time_ms:.1f} ms")
-        depth_res = bundle["depth_res"]
-        road_res = bundle["road_res"]
-        m3.metric(
-            "Depth Output",
-            "Relative [0,1]" if (depth_res and depth_res.available) else "Unavailable/Skipped",
-        )
-        m4.metric(
-            "Drivable Road",
-            f"{road_res.road_coverage_pct:.1f}%" if (road_res and road_res.available) else "Skipped",
+    if st.button("Run Image Perception", type="primary", use_container_width=True):
+        _run_shared_image_pipeline(
+            registry=registry,
+            loaded_image=loaded,
+            conf_threshold=conf,
+            selected_classes=selected_classes,
+            enable_depth=enable_depth,
+            enable_road=enable_road,
+            source_metadata={
+                "input_source": "user_upload",
+                "filename": loaded.metadata.filename,
+                "format": loaded.metadata.format,
+            },
+            result_state_key="last_image_result",
         )
 
-        col_a, col_b = st.columns(2)
-        col_a.subheader("Original Image")
-        col_a.image(bundle["orig_rgb"], use_container_width=True)
-
-        col_b.subheader(f"Detections ({det_res.count} objects)")
-        col_b.image(_bgr_to_rgb(bundle["annotated_bgr"]), use_container_width=True)
-
-        if depth_res is not None:
-            st.subheader("Monocular Depth Estimation (Relative Scale — NOT Metric)")
-            if depth_res.available and bundle["side_by_side_bgr"] is not None:
-                st.warning(
-                    "Research Integrity Notice: Depth Anything V2 predicts relative inverse depth normalized to [0, 1]. "
-                    "It is NOT calibrated metric distance in meters."
-                )
-                st.image(
-                    _bgr_to_rgb(bundle["side_by_side_bgr"]),
-                    caption=f"Original (Left) vs Relative Depth Heatmap (Right) | {depth_res.inference_time_ms:.1f} ms",
-                    use_container_width=True,
-                )
-            elif depth_res.error:
-                st.error(f"Depth estimation unavailable: {depth_res.error}")
-
-        if road_res is not None:
-            st.subheader("Road Segmentation & Lane Analysis")
-            if road_res.available and road_res.overlay_bgr is not None:
-                st.info(road_res.note)
-                r_col1, r_col2 = st.columns([1.4, 1.0])
-                r_col1.image(
-                    _bgr_to_rgb(road_res.overlay_bgr),
-                    caption="Green = SegFormer Drivable Road | Cyan/Yellow = In-Road Detected Lane Markings",
-                    use_container_width=True,
-                )
-                r_col2.json(road_res.metadata_dict())
-            elif road_res.error:
-                st.error(f"Road segmentation unavailable: {road_res.error}")
-
-        st.subheader("Downloads & Saved Outputs")
-        dl1, dl2, dl3, dl4 = st.columns(4)
-        dl1.download_button(
-            "Download Detections (PNG)",
-            data=_encode_png_bytes(bundle["annotated_bgr"]),
-            file_name="detections.png",
-            mime="image/png",
-            use_container_width=True,
-        )
-        if depth_res and depth_res.available and depth_res.depth_colormap_bgr is not None:
-            dl2.download_button(
-                "Download Depth Map (PNG)",
-                data=_encode_png_bytes(depth_res.depth_colormap_bgr),
-                file_name="relative_depth.png",
-                mime="image/png",
-                use_container_width=True,
-            )
-        if road_res and road_res.available and road_res.overlay_bgr is not None:
-            dl3.download_button(
-                "Download Road Overlay (PNG)",
-                data=_encode_png_bytes(road_res.overlay_bgr),
-                file_name="road_lanes.png",
-                mime="image/png",
-                use_container_width=True,
-            )
-        import json as _json
-
-        dl4.download_button(
-            "Download Scene JSON",
-            data=_json.dumps(bundle["record"], indent=2),
-            file_name="scene_perception.json",
-            mime="application/json",
-            use_container_width=True,
-        )
-        st.caption(f"Saved automatically to `{bundle['json_path']}` and `{bundle['img_out_path']}`.")
+    res = st.session_state.get("last_image_result")
+    if res is not None:
+        _render_image_perception_results(res)
     else:
         st.image(loaded.image_rgb, caption="Uploaded Photograph Preview", use_container_width=True)
 
 
+def _render_nuscenes_gallery_page(registry: PerceptionRegistry) -> None:
+    st.header("Real-World Driving Dataset — nuScenes")
+    st.caption(
+        "Browse representative real-world `CAM_FRONT` frames from the official nuScenes dataset "
+        "and run them through the shared SpaceDrive perception pipeline."
+    )
+
+    with st.expander("Dataset Path & Version Configuration", expanded=False):
+        cfg_col1, cfg_col2, cfg_col3 = st.columns([2.2, 1.0, 0.8])
+        custom_root = cfg_col1.text_input(
+            "nuScenes Root Directory",
+            value=st.session_state.get("nuscenes_root_override", str(NUSCENES_DATA_ROOT)),
+        )
+        custom_version = cfg_col2.text_input(
+            "Dataset Version",
+            value=st.session_state.get("nuscenes_version_override", NUSCENES_VERSION),
+        )
+        if cfg_col3.button("Apply / Rescan", use_container_width=True):
+            st.session_state["nuscenes_root_override"] = custom_root.strip()
+            st.session_state["nuscenes_version_override"] = custom_version.strip()
+            clear_gallery_cache()
+            get_cached_nuscenes_gallery.clear()
+            st.rerun()
+
+    active_root = st.session_state.get("nuscenes_root_override", str(NUSCENES_DATA_ROOT))
+    active_version = st.session_state.get("nuscenes_version_override", NUSCENES_VERSION)
+
+    gallery_status = get_cached_nuscenes_gallery(
+        dataroot=active_root,
+        version=active_version,
+        max_images=NUSCENES_GALLERY_MAX_IMAGES,
+    )
+
+    if not gallery_status.available:
+        st.warning(gallery_status.message)
+        st.markdown(
+            f"""
+            <div class="sd-card">
+            <h4>How to Set Up the Official nuScenes Mini Dataset</h4>
+            <ol>
+              <li>Register and accept the dataset terms at <a href="{NUSCENES_OFFICIAL_URL}" target="_blank">{NUSCENES_OFFICIAL_URL}</a>.</li>
+              <li>Download <b>nuScenes Mini</b> (<code>v1.0-mini</code>, ~4 GB).</li>
+              <li>Extract the archive into:<br/><code>{active_root}</code></li>
+              <li>Verify the folder contains <code>{active_version}/scene.json</code>, <code>sample.json</code>,
+                  <code>sample_data.json</code>, and <code>samples/CAM_FRONT/*.jpg</code>.</li>
+              <li>Click <b>Apply / Rescan</b> above once extracted.</li>
+            </ol>
+            <p style="color:#94a3b8; font-size:0.86rem;">
+            SpaceDrive strictly displays genuine nuScenes <code>CAM_FRONT</code> photographs and does not
+            generate synthetic placeholders when the dataset is absent.
+            </p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        return
+
+    # Dataset available — display metrics and 20-25 card responsive grid
+    gm1, gm2, gm3, gm4 = st.columns(4)
+    gm1.metric("Dataset", "nuScenes")
+    gm2.metric("Version", gallery_status.version)
+    gm3.metric("Camera Channel", gallery_status.camera)
+    gm4.metric("Gallery Images", f"{gallery_status.entry_count} (across {gallery_status.scene_count} scenes)")
+
+    entries = gallery_status.entries
+    if "nuscenes_selected_token" not in st.session_state and entries:
+        st.session_state["nuscenes_selected_token"] = entries[0].sample_data_token
+
+    selected_token = st.session_state.get("nuscenes_selected_token")
+    selected_entry = next(
+        (e for e in entries if e.sample_data_token == selected_token),
+        entries[0] if entries else None,
+    )
+
+    st.subheader(f"Gallery ({len(entries)} Real-World CAM_FRONT Frames)")
+    num_cols = 5
+    for row_start in range(0, len(entries), num_cols):
+        row_entries = entries[row_start : row_start + num_cols]
+        cols = st.columns(num_cols)
+        for col, entry in zip(cols, row_entries):
+            is_sel = selected_entry is not None and entry.sample_data_token == selected_entry.sample_data_token
+            card_cls = "sd-gallery-card-selected" if is_sel else "sd-gallery-card"
+            with col:
+                st.markdown(f'<div class="{card_cls}">', unsafe_allow_html=True)
+                if entry.thumbnail_rgb is not None:
+                    st.image(entry.thumbnail_rgb, use_container_width=True)
+                st.markdown(f"**#{entry.index} · {entry.scene_name}**")
+                st.caption(f"{entry.timestamp_formatted}\n`{entry.sample_token[:10]}...`")
+                btn_label = "Selected" if is_sel else "Select Image"
+                btn_type = "primary" if is_sel else "secondary"
+                if st.button(
+                    btn_label,
+                    key=f"nus_sel_{entry.sample_data_token}",
+                    type=btn_type,
+                    use_container_width=True,
+                ):
+                    st.session_state["nuscenes_selected_token"] = entry.sample_data_token
+                    st.rerun()
+                st.markdown("</div>", unsafe_allow_html=True)
+
+    if selected_entry is None:
+        return
+
+    st.divider()
+    st.subheader(f"Selected Frame: #{selected_entry.index} — {selected_entry.scene_name} (CAM_FRONT)")
+
+    try:
+        full_loaded = load_nuscenes_entry_full_image(selected_entry)
+    except ImageInputError as exc:
+        st.error(f"Could not read selected dataset image: {exc}")
+        return
+
+    prev_c1, prev_c2 = st.columns([1.35, 1.0])
+    with prev_c1:
+        st.image(
+            full_loaded.image_rgb,
+            caption=f"{selected_entry.scene_name} | {selected_entry.camera} | {full_loaded.metadata.width}x{full_loaded.metadata.height}",
+            use_container_width=True,
+        )
+    with prev_c2:
+        st.markdown("**Selected Sample Metadata**")
+        st.json(selected_entry.to_metadata_dict())
+        conf = st.slider(
+            "Confidence Threshold",
+            0.10,
+            0.95,
+            float(DEFAULT_DETECTION_CONF),
+            0.05,
+            key="nus_conf",
+        )
+        selected_classes = st.multiselect(
+            "Road-Scene Class Filter",
+            options=list(ROAD_SCENE_CLASSES),
+            default=list(ROAD_SCENE_CLASSES),
+            key="nus_classes",
+        )
+        opt_c1, opt_c2 = st.columns(2)
+        enable_depth = opt_c1.checkbox("Estimate Depth", value=True, key="nus_depth")
+        enable_road = opt_c2.checkbox("Road & Lanes", value=True, key="nus_road")
+
+        if st.button("Analyze Image", type="primary", use_container_width=True, key="nus_analyze_btn"):
+            _run_shared_image_pipeline(
+                registry=registry,
+                loaded_image=full_loaded,
+                conf_threshold=conf,
+                selected_classes=selected_classes,
+                enable_depth=enable_depth,
+                enable_road=enable_road,
+                source_metadata=selected_entry.to_source_metadata(gallery_status.version),
+                result_state_key="last_nuscenes_result",
+            )
+
+    nus_res = st.session_state.get("last_nuscenes_result")
+    if nus_res is not None:
+        st.divider()
+        st.subheader("nuScenes Perception Analysis Results")
+        _render_image_perception_results(nus_res)
+
+
 def _render_video_page(registry: PerceptionRegistry) -> None:
-    st.header("Video Perception & ByteTrack Object Tracking")
+    st.header("2. Video Perception & ByteTrack Object Tracking")
     st.caption(
         f"Memory guardrails (16 GB RAM / 6 GB VRAM): sequential frame streaming, batch size 1, "
         f"recommended max duration {MAX_VIDEO_DURATION_SEC:.0f}s, max file {MAX_VIDEO_FILE_MB} MB, "
@@ -445,7 +690,6 @@ def _render_video_page(registry: PerceptionRegistry) -> None:
         st.info("Upload a short `.mp4` or `.avi` road video to extract frames and track vehicles/pedestrians.")
         return
 
-    suffix = Path(uploaded_vid.name).suffix or ".mp4"
     temp_dir = Path(tempfile.gettempdir()) / "spacedrive_uploads"
     temp_dir.mkdir(parents=True, exist_ok=True)
     temp_vid_path = temp_dir / uploaded_vid.name
@@ -559,11 +803,11 @@ def _render_scene_analysis_page() -> None:
             record = next(r for r in vid_res.frame_records if r["frame_id"] == chosen_fid)
 
     if record is None:
-        st.info("Process an image or video first to inspect structured detections, depth, tracking, and JSON.")
+        st.info("Analyze an uploaded image, nuScenes gallery frame, or video first to inspect JSON metadata.")
         return
 
     s1, s2, s3, s4 = st.columns(4)
-    s1.metric("Frame ID", record.get("frame_id", 0))
+    s1.metric("Input Source", record.get("input_source", "user_upload"))
     s2.metric("Detected Objects", record.get("detection_count", 0))
     depth_meta = record.get("depth", {})
     s3.metric("Depth Type", str(depth_meta.get("type", "unavailable")).upper())
@@ -572,6 +816,10 @@ def _render_scene_analysis_page() -> None:
         "Road Segmented",
         f"{road_meta.get('road_coverage_pct', 0.0):.1f}%" if road_meta.get("available") else "N/A",
     )
+
+    if record.get("dataset_metadata"):
+        with st.expander("Dataset Metadata", expanded=True):
+            st.json(record["dataset_metadata"])
 
     st.subheader("Detected Objects Table")
     dets = record.get("detections", [])
@@ -656,13 +904,14 @@ def main() -> None:
 
     with st.sidebar:
         st.title("SpaceDrive 2.0")
-        st.caption("Week 1: Real-World Visual Perception")
+        st.caption("Visual Perception & Scene Analysis")
         page = st.radio(
             "Navigation",
             [
                 "Home / Overview",
-                "Image Analysis",
-                "Video Analysis",
+                "Image Analysis (Upload)",
+                "Video Analysis (Upload)",
+                "nuScenes Real-World Gallery",
                 "Scene Analysis",
                 "System Information",
             ],
@@ -673,10 +922,12 @@ def main() -> None:
 
     if page == "Home / Overview":
         _render_home_page(registry)
-    elif page == "Image Analysis":
+    elif page == "Image Analysis (Upload)":
         _render_image_page(registry)
-    elif page == "Video Analysis":
+    elif page == "Video Analysis (Upload)":
         _render_video_page(registry)
+    elif page == "nuScenes Real-World Gallery":
+        _render_nuscenes_gallery_page(registry)
     elif page == "Scene Analysis":
         _render_scene_analysis_page()
     elif page == "System Information":

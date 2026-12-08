@@ -20,9 +20,10 @@
 | `examples/demo_scenarios.py` | 8 benchmark driving scenarios | Intact & preserved |
 | `tests/` (`31` tests) | Unit tests + C-vs-Python 1,086-line parity verification | **31/31 PASSED** |
 
-### Identified Gaps Before Week 1
-- Scene coordinates (`SceneObject`) only came from interactive numeric CLI input or hard-coded scenarios.
-- No computer vision perception package (`perception/`), no hardware telemetry/memory guardrails (`utils/`), no image/video ingestion, and no interactive visual dashboard (`app.py`).
+### Identified Gaps Resolved in Week 1 & nuScenes Gallery Update
+- Scene coordinates (`SceneObject`) previously only came from interactive numeric CLI input or hard-coded scenarios.
+- Added `perception/` (`image_input.py`, `image_pipeline.py`, `nuscenes_gallery.py`, `object_detection.py`, `depth_estimation.py`, `road_segmentation.py`, `object_tracking.py`, `video_processing.py`), `utils/`, `app.py`, and configured `data/nuscenes/` (`v1.0-mini`, `CAM_FRONT`).
+- Unified uploaded photographs and real-world nuScenes `CAM_FRONT` frames through the single shared `process_image()` entry point.
 
 ---
 

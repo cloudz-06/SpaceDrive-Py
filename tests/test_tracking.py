@@ -80,8 +80,9 @@ def test_streamlit_dashboard_renders_all_pages():
     assert not at.exception
 
     for page_name in [
-        "Image Analysis",
-        "Video Analysis",
+        "Image Analysis (Upload)",
+        "Video Analysis (Upload)",
+        "nuScenes Real-World Gallery",
         "Scene Analysis",
         "System Information",
         "Home / Overview",

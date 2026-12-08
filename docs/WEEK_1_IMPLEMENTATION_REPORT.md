@@ -24,8 +24,9 @@ All original SpaceDrive-Py spatial reasoning, 3D positional encoding, kinematic 
 | 4 | **Road & Lane Analysis** (SegFormer-B0 Cityscapes drivable road mask + separate CV in-road lane-marking detector) | `perception/road_segmentation.py` | Implemented & Tested on GPU |
 | 5 | **Video Ingestion & Streaming** (OpenCV `.mp4`/`.avi`/`.mov`/`.mkv`, stride/duration/frame-cap limits, sequential streaming) | `perception/video_processing.py` | Implemented & Tested |
 | 6 | **Multi-Object Video Tracking** (Ultralytics ByteTrack association across consecutive frames, consistent tracking IDs) | `perception/object_tracking.py` | Implemented & Tested on GPU |
-| 7 | **Streamlit Perception Dashboard** (5 sections: Home, Image Analysis, Video Analysis, Scene Analysis, System Info) | `app.py` | Implemented & AppTest Verified |
-| 8 | **Structured Outputs & Telemetry** (Canonical frame JSON, PNG/NPY/MP4 saving in `outputs/`, live VRAM/RAM telemetry) | `utils/export.py`, `utils/hardware.py`, `utils/visualization.py` | Implemented & Tested |
+| 7 | **Streamlit Perception Dashboard** (Three input options: Image Upload, Video Upload, nuScenes Gallery + Scene Analysis & System Info) | `app.py`, `perception/image_pipeline.py` | Implemented & AppTest Verified |
+| 8 | **nuScenes Real-World Gallery** (`nuscenes-devkit`, `CAM_FRONT`, up to 25 well-spaced frames, thumbnail caching, shared `process_image()` flow) | `perception/nuscenes_gallery.py` | Implemented & Tested with official-schema fixture |
+| 9 | **Structured Outputs & Telemetry** (Canonical frame JSON with `input_source` & `dataset_metadata`, PNG/NPY/MP4 saving in `outputs/`, VRAM/RAM telemetry) | `utils/export.py`, `utils/hardware.py`, `utils/visualization.py` | Implemented & Tested |
 
 ---
 
@@ -77,7 +78,8 @@ Executed via `.venv\Scripts\python.exe -m pytest -v`:
 
 ## 6. Known Issues & Limitations
 
-1. **System RAM Tightness (~11.7 GB usable)**: Loading all three HuggingFace/Ultralytics models simultaneously consumes significant host RAM when browser tabs/IDE processes are open. Sequential model execution and the **"Release GPU Memory & Unload All Models"** control in System Information are used to keep RAM usage controlled.
+1. **nuScenes Mini Not Pre-Installed Locally**: `data/nuscenes/` does not yet contain the downloaded `v1.0-mini` archive (requires registration/terms acceptance at https://www.nuscenes.org/nuscenes). Missing-dataset UX and `nuscenes-devkit` integration were verified against an official-schema local test dataset; real nuScenes inference remains to be verified once `v1.0-mini` is extracted locally.
+2. **System RAM Tightness (~11.7 GB usable)**: Loading all three HuggingFace/Ultralytics models simultaneously consumes significant host RAM when browser tabs/IDE processes are open. Sequential model execution and the **"Release GPU Memory & Unload All Models"** control in System Information are used to keep RAM usage controlled.
 2. **Relative Monocular Depth Only**: Depth Anything V2 outputs affine-invariant inverse relative depth, NOT metric meters. Metric distance estimation and camera-to-ego 3D projection are deferred to **Week 2**.
 3. **COCO-80 Class Coverage**: `yolo11n.pt` covers vehicles, pedestrians, cyclists, traffic lights, and stop signs, but not specialized regional traffic sign categories (speed limit, yield, warning signs).
 4. **OpenCV 5 Hough Shape Difference**: `opencv-python 5.1.0.95` returns `(N, 4)` from `cv2.HoughLinesP` rather than OpenCV 4.x's `(N, 1, 4)`; handled robustly with `.reshape(-1, 4)`.

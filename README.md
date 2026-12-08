@@ -42,7 +42,9 @@
 | **Road & Lane Analysis** | `perception/road_segmentation.py` | **SegFormer-B0 Cityscapes** drivable road segmentation paired with an explicit **in-road CV lane-marking detector** (never pretends lane lines exist on unmarked roads). |
 | **Video Processing** | `perception/video_processing.py` | Sequential OpenCV frame streaming (`.mp4`, `.avi`, `.mov`, `.mkv`), frame stride, duration/frame safety caps, live progress, zero full-video RAM buffering. |
 | **Object Tracking** | `perception/object_tracking.py` | **ByteTrack** multi-object association maintaining consistent tracking IDs across consecutive video frames. |
-| **Streamlit Dashboard** | `app.py` | Dark-themed 5-section research platform (`Home / Overview`, `Image Analysis`, `Video Analysis`, `Scene Analysis`, `System Information`). |
+| **nuScenes Gallery** | `perception/nuscenes_gallery.py` | Official `nuscenes-devkit` loader for `CAM_FRONT` frames (`v1.0-mini`) with cached thumbnails & on-demand full-res loading. |
+| **Shared Image Pipeline** | `perception/image_pipeline.py` | Single `process_image()` pipeline unifying uploaded photographs and nuScenes gallery selections. |
+| **Streamlit Dashboard** | `app.py` | Dark-themed platform offering 3 input modes (`Image Upload`, `Video Upload`, `nuScenes Real-World Gallery`) + `Scene Analysis` & `System Information`. |
 | **Structured Exports** | `utils/export.py` | Canonical JSON records (`frame_id`, `bbox`, `confidence`, `tracking_id`, `depth.type`, `road_analysis`), PNG overlays, `.npy` depth maps, and annotated `.mp4` videos in `outputs/`. |
 | **v1.0 Core Preserved** | `main.py`, `spatial/`, `planning/` | 48-D Section 3.1 3D Sine-Cosine PE, 8-way spatial reasoning, 5-path kinematic planner, parametric segment collision checking, and C-parity tests remain intact. |
 
@@ -59,6 +61,8 @@ SpaceDrive-Py/
 │
 ├── perception/                      # Week 1 Computer Vision Modules
 │   ├── image_input.py               # JPG/JPEG/PNG validation & EXIF-aware loading
+│   ├── image_pipeline.py            # Unified shared process_image() perception entry point
+│   ├── nuscenes_gallery.py          # Official nuScenes-devkit CAM_FRONT gallery & caching
 │   ├── object_detection.py          # Pretrained YOLO11n detection + class/confidence filtering
 │   ├── depth_estimation.py          # Depth Anything V2 Small (explicitly relative depth)
 │   ├── road_segmentation.py         # SegFormer-B0 Cityscapes + in-road CV lane-marking filter
@@ -176,19 +180,60 @@ Each detected object contains:
 
 ---
 
-## 8. Testing & Verification
+## 8. Real-World nuScenes Image Gallery Setup
 
-Run the complete automated test suite (existing v1.0 regression + Week 1 perception + Streamlit AppTest):
+### What is nuScenes & Why `CAM_FRONT`?
+**nuScenes** (Motional / nuTonomy) is a large-scale, real-world multi-sensor autonomous driving benchmark recorded on urban public streets in Boston and Singapore. SpaceDrive uses its vehicle-mounted forward-facing **`CAM_FRONT`** camera exclusively in the gallery because forward ego-lane perception aligns directly with YOLO object detection, monocular depth estimation, drivable road segmentation, and downstream forward trajectory planning.
+
+### Obtaining & Installing the Official nuScenes Mini Dataset
+Because nuScenes requires registration and acceptance of its license terms, it is **not** downloaded automatically:
+
+1. Register and accept the terms at the official nuScenes website:  
+   **https://www.nuscenes.org/nuscenes**
+2. Download the **nuScenes Mini** (`v1.0-mini`, ~4 GB) split (recommended for fast local development).
+3. Extract the archive into `SpaceDrive-Py/data/nuscenes/` so the layout matches:
+   ```text
+   SpaceDrive-Py/data/nuscenes/
+   ├── maps/
+   ├── samples/
+   │   └── CAM_FRONT/
+   ├── sweeps/
+   └── v1.0-mini/
+       ├── scene.json
+       ├── sample.json
+       ├── sample_data.json
+       └── ...
+   ```
+4. Install `nuscenes-devkit` (included in `requirements.txt`):
+   ```powershell
+   .\.venv\Scripts\python.exe -m pip install nuscenes-devkit
+   ```
+
+### Configuring the Dataset Path
+- Default settings live in `config.py`: `NUSCENES_DATA_ROOT = PROJECT_ROOT / "data" / "nuscenes"` and `NUSCENES_VERSION = "v1.0-mini"`.
+- You can also override them via environment variables (`SPACEDRIVE_NUSCENES_ROOT`, `SPACEDRIVE_NUSCENES_VERSION`) or live inside the dashboard's **Dataset Path & Version Configuration** expander.
+
+### Using the Gallery
+1. Launch `.\.venv\Scripts\streamlit.exe run app.py`.
+2. Choose **nuScenes Real-World Gallery** in the sidebar.
+3. Browse the cached grid of up to 25 well-spaced `CAM_FRONT` frames across scenes and click **Select Image** on any card.
+4. Inspect the full-resolution preview and metadata, then click **Analyze Image** to run detection, relative depth, road/lane segmentation, and JSON export through the shared `process_image()` pipeline.
+
+---
+
+## 9. Testing & Verification
+
+Run the complete automated test suite (existing v1.0 regression + Week 1 perception + nuScenes gallery + Streamlit AppTest):
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -v
 ```
 
-Latest verified run: **50 passed in 18.14s** (`0` failures). See [docs/WEEK_1_IMPLEMENTATION_REPORT.md](docs/WEEK_1_IMPLEMENTATION_REPORT.md) for measured RTX 3050 GPU benchmarks and test details.
+Latest verified run: **54 passed** (`0` failures). *(Note: nuScenes gallery tests use an official-schema temporary dataset with `nuscenes-devkit`; actual real-world nuScenes image inference still requires placing the downloaded `v1.0-mini` dataset in `data/nuscenes/`.)* See [docs/WEEK_1_IMPLEMENTATION_REPORT.md](docs/WEEK_1_IMPLEMENTATION_REPORT.md) for measured RTX 3050 GPU benchmarks and test details.
 
 ---
 
-## 9. Known Limitations & Troubleshooting
+## 10. Known Limitations & Troubleshooting
 
 ### Limitations (Week 1 Scope)
 - **No 3D Metric Projection Yet**: Bounding boxes and relative depth are not yet projected into metric `(X, Y, Z)` ego coordinates or fed into the trajectory planner (scheduled for Week 2).

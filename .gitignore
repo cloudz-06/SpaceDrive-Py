@@ -26,6 +26,8 @@ dist/
 *.pth
 *.onnx
 *.npy
+data/nuscenes/*
+!data/nuscenes/.gitkeep
 outputs/images/*.png
 outputs/images/*.jpg
 outputs/depth/*.png

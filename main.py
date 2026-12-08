@@ -269,56 +269,40 @@ def run_pipeline(scene: Scene) -> int:
 
 
 def _run_image_cli(image_path: str, conf: float) -> int:
-    """Runs Week 1 image perception pipeline from CLI and exports outputs."""
-    from pathlib import Path
+    """Runs Week 1 image perception pipeline from CLI via shared process_image()."""
     from perception.depth_estimation import MonocularDepthEstimator
     from perception.image_input import load_image_from_path
+    from perception.image_pipeline import process_image
     from perception.object_detection import ObjectDetector
     from perception.road_segmentation import RoadLaneAnalyzer
-    from utils.export import (
-        build_frame_record,
-        ensure_output_directories,
-        export_json_record,
-        save_depth_outputs,
-        save_processed_image,
-    )
-    from utils.visualization import draw_detections
 
-    dirs = ensure_output_directories()
     loaded = load_image_from_path(image_path)
-    stem = Path(loaded.metadata.filename).stem
-
     detector = ObjectDetector()
-    det_res = detector.detect(loaded.image_bgr, conf_threshold=conf)
-    annotated_bgr = draw_detections(loaded.image_bgr, det_res.detections, show_tracking_id=False)
-    save_processed_image(annotated_bgr, dirs["images"] / f"{stem}_detections.png")
-    detector.unload_model()
-
     depth_est = MonocularDepthEstimator()
-    depth_res = depth_est.estimate_depth(loaded.image_bgr)
-    if depth_res.available and depth_res.depth_normalized is not None and depth_res.depth_colormap_bgr is not None:
-        save_depth_outputs(depth_res.depth_colormap_bgr, depth_res.depth_normalized, dirs["depth"], stem)
-    depth_est.unload_model()
-
     road = RoadLaneAnalyzer()
-    road_res = road.analyze(loaded.image_bgr)
-    if road_res.available and road_res.overlay_bgr is not None:
-        save_processed_image(road_res.overlay_bgr, dirs["images"] / f"{stem}_road_lanes.png")
-    road.unload_model()
 
-    record = build_frame_record(
-        frame_id=0,
-        image_width=loaded.metadata.width,
-        image_height=loaded.metadata.height,
-        detections=det_res.detections,
-        depth_info=depth_res.metadata_dict(),
-        road_info=road_res.metadata_dict(),
-        source_name=loaded.metadata.filename,
-    )
-    json_path = export_json_record(record, dirs["json"] / f"{stem}_perception.json")
-    print(f"Image perception complete: {det_res.count} objects detected.")
-    print(f"Depth type: {depth_res.depth_type} | Road note: {road_res.note}")
-    print(f"JSON saved to: {json_path}")
+    try:
+        res = process_image(
+            image=loaded,
+            detector=detector,
+            depth_estimator=depth_est,
+            road_analyzer=road,
+            conf_threshold=conf,
+            enable_depth=True,
+            enable_road=True,
+            save_outputs=True,
+            source_metadata={"input_source": "cli_image", "image_path": image_path},
+        )
+    finally:
+        detector.unload_model()
+        depth_est.unload_model()
+        road.unload_model()
+
+    depth_t = res.depth_result.depth_type if res.depth_result else "unavailable"
+    road_n = res.road_result.note if res.road_result else "unavailable"
+    print(f"Image perception complete: {res.detection_result.count} objects detected.")
+    print(f"Depth type: {depth_t} | Road note: {road_n}")
+    print(f"JSON saved to: {res.json_path}")
     return 0
 
 

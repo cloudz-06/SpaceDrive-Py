@@ -47,10 +47,11 @@ def build_frame_record(
     road_info: Optional[Dict[str, Any]] = None,
     timestamp_sec: Optional[float] = None,
     source_name: Optional[str] = None,
+    source_metadata: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
     Constructs the canonical SpaceDrive 2.0 structured perception record
-    for a single image or video frame.
+    for a single image or video frame, preserving input source and dataset metadata.
     """
     formatted_detections: List[Dict[str, Any]] = []
     for idx, det in enumerate(detections, start=1):
@@ -88,12 +89,22 @@ def build_frame_record(
         else {"available": False}
     )
 
+    input_source = "user_upload"
+    dataset_metadata: Optional[Dict[str, Any]] = None
+    if source_metadata:
+        input_source = str(source_metadata.get("input_source", "user_upload"))
+        dataset_metadata = {
+            k: v for k, v in source_metadata.items() if k != "input_source"
+        }
+
     record: Dict[str, Any] = {
         "schema_version": "spacedrive-2.0-week1",
         "generated_utc": datetime.now(timezone.utc).isoformat(),
         "frame_id": int(frame_id),
         "timestamp_sec": round(float(timestamp_sec), 4) if timestamp_sec is not None else None,
         "source": source_name,
+        "input_source": input_source,
+        "dataset_metadata": dataset_metadata,
         "image_width": int(image_width),
         "image_height": int(image_height),
         "detection_count": len(formatted_detections),
