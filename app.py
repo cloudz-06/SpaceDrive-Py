@@ -8,6 +8,7 @@ Launch with: streamlit run app.py
 """
 
 import json
+import os
 from pathlib import Path
 import tempfile
 from typing import Any, Dict, List, Optional, Sequence
@@ -507,15 +508,18 @@ def _render_nuscenes_gallery_page(registry: PerceptionRegistry) -> None:
         "and run them through the shared SpaceDrive perception pipeline."
     )
 
+    default_root = os.environ.get("SPACEDRIVE_NUSCENES_ROOT", str(NUSCENES_DATA_ROOT))
+    default_version = os.environ.get("SPACEDRIVE_NUSCENES_VERSION", NUSCENES_VERSION)
+
     with st.expander("Dataset Path & Version Configuration", expanded=False):
         cfg_col1, cfg_col2, cfg_col3 = st.columns([2.2, 1.0, 0.8])
         custom_root = cfg_col1.text_input(
             "nuScenes Root Directory",
-            value=st.session_state.get("nuscenes_root_override", str(NUSCENES_DATA_ROOT)),
+            value=st.session_state.get("nuscenes_root_override", default_root),
         )
         custom_version = cfg_col2.text_input(
             "Dataset Version",
-            value=st.session_state.get("nuscenes_version_override", NUSCENES_VERSION),
+            value=st.session_state.get("nuscenes_version_override", default_version),
         )
         if cfg_col3.button("Apply / Rescan", use_container_width=True):
             st.session_state["nuscenes_root_override"] = custom_root.strip()
@@ -524,8 +528,8 @@ def _render_nuscenes_gallery_page(registry: PerceptionRegistry) -> None:
             get_cached_nuscenes_gallery.clear()
             st.rerun()
 
-    active_root = st.session_state.get("nuscenes_root_override", str(NUSCENES_DATA_ROOT))
-    active_version = st.session_state.get("nuscenes_version_override", NUSCENES_VERSION)
+    active_root = st.session_state.get("nuscenes_root_override", default_root)
+    active_version = st.session_state.get("nuscenes_version_override", default_version)
 
     gallery_status = get_cached_nuscenes_gallery(
         dataroot=active_root,
